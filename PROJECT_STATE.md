@@ -35,8 +35,7 @@ src/
   main.ts             # new App()
   App.ts              # ORKIESTRATOR: layout, canvas 1200x700, pętla rAF,
   styles.css            #   HUD/leaderboard/driverPanel/controls, loadTrack (circuit-01)
-  core/               # ❌ NIE ISTNIEJE (Game, GameLoop, GameState, EventBus,
-                      #    SimulationClock) — do zrobienia w ETAPIE 1
+  core/               # Game, GameLoop, GameState, EventBus, SimulationClock
   tracks/
     Track.ts            # interface Track (id, length, laps, geometry)
     TrackSources.ts     # import ?raw obu SVG
@@ -279,6 +278,11 @@ node scripts/check-svg2.mjs   # debug svg-path-parser
 [x] 4. App.buildCars: pozycje startowe (grid za startLine) ✅
 [x] 5. core/: Game, GameLoop, GameState, EventBus, SimulationClock ✅
 [x] 6. CarRenderer.ts + Camera.ts ✅
-[ ] 7. E2E playwright: uruchomienie + zatwierdzenie
-[ ] 8. Raport ETAPU 1
+[x] 7. E2E playwright: uruchomienie + zatwierdzenie ✅
+[x] 8. Raport ETAPU 1 ✅ (RAPORT_ETAP1.md)
 ```
+
+## 11. SESJA 5 (24.12.2026) — ETAP 1 ZAMKNIĘTY
+
+Szczegóły i ograniczenia: `RAPORT_ETAP1.md`. Testy: `npm test`, `npm run test:e2e`.
+Sekcje 2–6 powyżej opisują miejscami stan historyczny. Następny krok: ETAP 2 (fizyka).

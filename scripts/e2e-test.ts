@@ -1,15 +1,16 @@
 /**
- * Test E2E — weryfikacja renderowania toru w przeglądarce.
+ * Test E2E — start aplikacji i sterowanie w przeglądarce.
  *
- * Uruchomienie: npx tsx scripts/e2e-test.ts
- * Wymaga: zainstalowanego playwright (lub puppeteer).
+ * Uruchomienie: `npm run dev`, potem `npm run test:e2e`.
+ * CHROME_PATH pozwala wskazać własną przeglądarkę zamiast tej z Playwright.
  */
 
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 async function main() {
-  const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -20,25 +21,31 @@ async function main() {
   await page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
 
-  // Sprawdź czy canvas istnieje
-  const canvasCount = await page.locator('canvas').count();
-  console.log(`Canvas count: ${canvasCount}`);
+  assert.equal(await page.locator('canvas').count(), 1);
+  assert.equal(await page.locator('.leaderboard-row').count(), 20);
 
-  // Sprawdź czy leaderboard ma wiersze
-  const lbRows = await page.locator('.leaderboard-row').count();
-  console.log(`Leaderboard rows: ${lbRows}`);
+  const clock = () => page.locator('.hud-clock').textContent();
+  const before = await clock();
+  await page.waitForTimeout(500);
+  assert.notEqual(await clock(), before, 'zegar stoi');
 
-  // Sprawdź czy HUD ma zawartość
-  const hudText = await page.locator('.race-hud-row').textContent();
-  console.log(`HUD text: ${hudText}`);
+  await page.getByRole('button', { name: /PAUZA/ }).click();
+  const paused = await clock();
+  await page.waitForTimeout(500);
+  assert.equal(await clock(), paused, 'pauza nie działa');
 
-  // Zrzut ekranu
-  await page.screenshot({ path: 'scripts/screenshot.png', fullPage: true });
-  console.log('Screenshot saved to scripts/screenshot.png');
+  await page.getByRole('button', { name: /RESTART/ }).click();
+  await page.waitForTimeout(500);
+  const restarted = await clock();
+  await page.waitForTimeout(500);
+  assert.notEqual(await clock(), restarted, 'po restarcie z pauzy zegar stoi');
 
-  console.log(`Errors: ${errors.length}`);
-  for (const e of errors) console.log(`  ${e}`);
+  await page.getByRole('button', { name: '8×' }).click();
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: 'scripts/screenshot.png' });
 
+  assert.deepEqual(errors, []);
+  console.log('E2E OK');
   await browser.close();
 }
 

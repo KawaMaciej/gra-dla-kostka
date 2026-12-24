@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test scripts/game.test.ts",
+    "test:e2e": "tsx scripts/e2e-test.ts"
   },
   "dependencies": {
     "dompurify": "^3.2.5",

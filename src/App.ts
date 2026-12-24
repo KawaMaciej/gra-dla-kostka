@@ -179,7 +179,7 @@ export class App {
         tireWear: selCar.tireWear * 100,
         fuel:     selCar.fuel,
         tech:     selCar.techCondition * 100,
-        lap:      selCar.lapsCompleted + 1,
+        lap:      Math.min(Math.max(selCar.lapsCompleted + 1, 1), state.totalLaps),
         lapTime:  selCar.currentLapTime,
         bestLap:  selCar.bestLapTime === Infinity ? null : selCar.bestLapTime,
         rank:     selCar.position_rank,

@@ -28,7 +28,7 @@ export interface CarState {
   // Pozycja na torze
   /** Dystans pokonany od startu (metry, cyklicznie mod trackLength). */
   trackDistance: number;
-  /** Liczba ukończonych okrążeń (pełnych). */
+  /** Liczba ukończonych okrążeń; -1 na polach startowych (przed linią). */
   lapsCompleted: number;
   /** Całkowity dystans pokonany (trackDistance + lapsCompleted × trackLength). */
   totalDistance: number;
@@ -72,6 +72,11 @@ export interface CarState {
   fuel: number;
   /** Stan techniczny 0..1 (1 = idealny). */
   techCondition: number;
+
+  /** Offset od środka toru (m) — z pola startowego, zanika w trakcie jazdy. */
+  lateralOffset: number;
+  /** Czas przekroczenia mety (s); null = jeszcze jedzie. */
+  finishTime: number | null;
 
   // Stan
   retired: boolean;
@@ -124,6 +129,8 @@ export function makeCarState(driverId: string): CarState {
     tireTemp: 80,
     fuel: 110,
     techCondition: 1,
+    lateralOffset: 0,
+    finishTime: null,
     retired: false,
     inPit: false,
   };

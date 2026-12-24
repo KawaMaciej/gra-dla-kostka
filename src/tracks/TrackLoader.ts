@@ -118,6 +118,25 @@ export function parsePathData(d: string): PathCommand[] {
   return commands;
 }
 
+/** Maksymalny odstęp między próbkami toru (metry). */
+export const MAX_SAMPLE_SPACING = 2;
+
+/** Liczba segmentów potrzebna, by krok nie przekraczał `MAX_SAMPLE_SPACING`. */
+function stepsFor(length: number): number {
+  return Math.max(1, Math.ceil(length / MAX_SAMPLE_SPACING));
+}
+
+/** Dodaje odcinek prosty (bez punktu startowego), zagęszczony do próbek. */
+function pushLine(points: Vector2[], x0: number, y0: number, x1: number, y1: number): void {
+  const length = Math.hypot(x1 - x0, y1 - y0);
+  if (length < 1e-6) return;
+  const steps = stepsFor(length);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    points.push(new Vector2(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t));
+  }
+}
+
 /**
  * Aplanuje ścieżkę SVG na próbki liniowe (w metrach).
  * Zwraca tablicę punktów w układzie świata.
@@ -151,6 +170,8 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
       }
       case 'L':
       case 'l': {
+        const px0 = cx;
+        const py0 = cy;
         if (cmd.command === 'L') {
           cx = a[0];
           cy = a[1];
@@ -158,27 +179,29 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
           cx += a[0];
           cy += a[1];
         }
-        points.push(new Vector2(cx, cy));
+        pushLine(points, px0, py0, cx, cy);
         break;
       }
       case 'H':
       case 'h': {
+        const px0 = cx;
         if (cmd.command === 'H') {
           cx = a[0];
         } else {
           cx += a[0];
         }
-        points.push(new Vector2(cx, cy));
+        pushLine(points, px0, cy, cx, cy);
         break;
       }
       case 'V':
       case 'v': {
+        const py0 = cy;
         if (cmd.command === 'V') {
           cy = a[0];
         } else {
           cy += a[0];
         }
-        points.push(new Vector2(cx, cy));
+        pushLine(points, cx, py0, cx, cy);
         break;
       }
       case 'C':
@@ -193,7 +216,9 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
         const x3 = cmd.command === 'C' ? a[4] : cx + a[4];
         const y3 = cmd.command === 'C' ? a[5] : cy + a[5];
 
-        const steps = 16;
+        const steps = stepsFor(
+          Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2),
+        );
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
           const mt = 1 - t;
@@ -222,7 +247,7 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
         const x2 = cmd.command === 'Q' ? a[2] : cx + a[2];
         const y2 = cmd.command === 'Q' ? a[3] : cy + a[3];
 
-        const steps = 12;
+        const steps = stepsFor(Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1));
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
           const mt = 1 - t;
@@ -254,7 +279,7 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
 
         // rx=0 lub ry=0 → traktuj jak linię prostą
         if (rx < 1e-6 || ry < 1e-6) {
-          points.push(new Vector2(ex, ey));
+          pushLine(points, cx, cy, ex, ey);
           cx = ex;
           cy = ey;
           break;
@@ -320,8 +345,8 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
         if (!sweep && angleDelta > 0) angleDelta -= 2 * Math.PI;
         if (sweep && angleDelta < 0) angleDelta += 2 * Math.PI;
 
-        // Aplanowanie łuku — 24 segmenty
-        const steps = 24;
+        // Aplanowanie łuku — liczba segmentów zależna od długości
+        const steps = stepsFor(Math.abs(angleDelta) * Math.max(rx, ry));
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
           const theta = angleStart + t * angleDelta;
@@ -337,7 +362,7 @@ export function flattenPath(commands: PathCommand[], unitsPerPixel: number): Vec
       }
       case 'Z':
       case 'z': {
-        points.push(new Vector2(startX, startY));
+        pushLine(points, cx, cy, startX, startY);
         cx = startX;
         cy = startY;
         break;

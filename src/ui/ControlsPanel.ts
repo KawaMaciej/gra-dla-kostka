@@ -55,7 +55,7 @@ export class ControlsPanel {
       this.speedBtns.set(speed, b);
       row.append(b);
     }
-    this.setSpeed(1); // domyślnie 1× aktywne
+    this.highlightSpeed(1); // domyślnie 1×; bez callbacku — Game jeszcze nie istnieje
 
     // Separator
     row.append(sep());
@@ -73,10 +73,14 @@ export class ControlsPanel {
     this.container.append(row);
   }
 
-  private setSpeed(speed: number): void {
+  private highlightSpeed(speed: number): void {
     this.speedBtns.forEach((b, s) => {
       b.classList.toggle('active', s === speed);
     });
+  }
+
+  private setSpeed(speed: number): void {
+    this.highlightSpeed(speed);
     this.options.onSpeed(speed);
   }
 }

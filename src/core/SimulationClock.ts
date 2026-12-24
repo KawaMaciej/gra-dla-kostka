@@ -65,6 +65,7 @@ export class SimulationClock {
   reset(): void {
     this._simTime = 0;
     this._accumulator = 0;
+    this._paused = false;
     this._started = false;
     this._lastWall = 0;
   }

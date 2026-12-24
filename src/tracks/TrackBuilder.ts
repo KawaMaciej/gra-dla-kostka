@@ -57,7 +57,13 @@ export function buildTrackGeometry(
   const trackPoints = computeTrackPoints(points);
 
   // Oblicz sektory
-  const trackLength = trackPoints[trackPoints.length - 1].distance;
+  const lastPoint = trackPoints[trackPoints.length - 1];
+  const trackLength =
+    lastPoint.distance +
+    Math.hypot(
+      trackPoints[0].position.x - lastPoint.position.x,
+      trackPoints[0].position.y - lastPoint.position.y,
+    );
   const sectors = computeSectors(trackLength, options.sectorCount);
 
   // Punkty pomiaru
@@ -76,7 +82,7 @@ export function buildTrackGeometry(
     id: options.id,
     name: options.name,
     country: options.country,
-    length: trackPoints[trackPoints.length - 1].distance,
+    length: trackLength,
     sampleCount: trackPoints.length,
     points: trackPoints,
     edges: [],
@@ -159,7 +165,7 @@ function computeTrackPoints(points: Vector2[]): TrackPoint[] {
     const segLen2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
     const avgSegLen = (segLen1 + segLen2) / 2;
 
-    const signedCurvature = (2 * cross) / (avgSegLen * avgSegLen * avgSegLen);
+    const signedCurvature = cross / (avgSegLen * avgSegLen * avgSegLen);
     const curvature = Math.abs(signedCurvature);
 
     // Promień

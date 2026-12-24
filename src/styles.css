@@ -221,7 +221,7 @@ html, body {
 
 .leaderboard-row {
   display: grid;
-  grid-template-columns: 20px 28px 1fr 36px;
+  grid-template-columns: 20px 8px 28px 1fr 36px;
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
