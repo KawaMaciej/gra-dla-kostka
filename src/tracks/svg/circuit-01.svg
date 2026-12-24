@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" data-units-per-pixel="1">
+  <!--
+    Circuit-01 "Aurora Ring" — tor demonstracyjny (ETAP 1).
+    Charakter: długie prosty + mocne hamowania (typ "power").
+    Ścieżka `center` jest zamkniętą pętlą (Z na końcu).
+    unitsPerPixel = 1 → 1 jednostka SVG = 1 metr.
+  -->
+  <path
+    data-role="center"
+    d="M 120 140
+       L 880 140
+       A 120 120 0 0 1 880 380
+       L 320 380
+       A 120 120 0 0 0 320 500
+       L 760 500
+       A 60 60 0 0 1 760 620
+       L 120 620
+       A 60 60 0 0 0 120 500
+       L 120 380
+       A 120 120 0 0 1 120 140
+       Z"
+  />
+</svg>

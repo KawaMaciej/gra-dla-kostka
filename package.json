@@ -1,0 +1,24 @@
+{
+  "name": "f1-manager-2d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.5",
+    "svg-path-parser": "^1.1.0"
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.2.0",
+    "@types/svg-path-parser": "^1.1.4",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  }
+}

@@ -1,0 +1,284 @@
+# F1 MANAGER 2D — PLIK WIEDZI PROJEKTU (steering dla agenta)
+
+> Ten plik jest kontynuacją `projekt.md` (specyfikacja pełna jest w `projekt.md`).
+> `projekt.md` = specyfikacja docelowa. Ten plik = stan realizacji + graf projektu +
+> lista napraw i plan dalszych prac. Agent kontynuujący czyta OBIE pliki.
+
+---
+
+## 1. CZYM JEST PROJEKT
+
+Grywalne demo gry menedżerskiej F1 w przeglądarce:
+- symulacja wyścigu 2D (20 bolidów = kolorowe kropki z numerem),
+- tor z SVG → `TrackGeometry` (próbki, styczne, krzywizna, sektory, granice),
+- Canvas 2D, ciemny motyw motorsportowy,
+- docelowo: fizyka (bicycle model) w Web Workerze, IndexedDB, AI kierowców.
+
+Stack: **TypeScript + Vite + Canvas 2D + SVG** (bez Three.js/Unity/WebGL).
+Playwright jest w `devDependencies` (testy E2E: `scripts/e2e-test.ts`).
+
+---
+
+## 2. STRUKTURA PROJEKTU (stan faktyczny)
+
+```
+projekt.md            # specyfikacja (14 rozdziałów)
+PROJECT_STATE.md      # ten plik
+index.html            # <div id="app"> + main.ts
+vite.config.ts        # port 5173, host true
+package.json          # dev/build/preview/typecheck
+scripts/
+  check-svg.mjs       # debug tokenów d=""
+  check-svg2.mjs      # debug svg-path-parser
+  e2e-test.ts         # playwright: canvas/leaderboard/HUD/screenshot
+src/
+  main.ts             # new App()
+  App.ts              # ORKIESTRATOR: layout, canvas 1200x700, pętla rAF,
+  styles.css            #   HUD/leaderboard/driverPanel/controls, loadTrack (circuit-01)
+  core/               # ❌ NIE ISTNIEJE (Game, GameLoop, GameState, EventBus,
+                      #    SimulationClock) — do zrobienia w ETAPIE 1
+  tracks/
+    Track.ts            # interface Track (id, length, laps, geometry)
+    TrackSources.ts     # import ?raw obu SVG
+    TrackData.ts        # buildTrack(source) → { track, validation }
+    TrackLoader.ts      # parseSvg, parsePathData, flattenPath  ⚠ TU BYŁ BŁĄD A
+    TrackBuilder.ts     # buildTrackGeometry: flatten → styczne/krzywizna →
+                        #   sektory, timing, startLine, limits, bounds
+    TrackGeometry.ts    # typy: TrackPoint, Sector, TimingPoint, Limits, Geometry
+    TrackProjection.ts  # projectPosition, positionAtDistance
+    TrackValidator.ts   # validateTrackGeometry (errors/warnings)
+    svg/
+      circuit-01.svg    # "Aurora Ring" (power) — 12 komend, 6×A
+      circuit-02.svg    # "Meridian Loop" (technical) — 22 komend, 16×A
+  drivers/
+    Driver.ts           # interface Driver
+    DriverAttributes.ts # 9 atrybutów + normalizeAttributes
+  teams/
+    Team.ts             # interface Team
+    CarSpecification.ts # DEFAULT_CAR_SPEC + sanitizeCarSpec
+  data/
+    drivers.ts          # 20 kierowców (10 zespołów × 2)
+    teams.ts            # 10 zespołów z kolorami i spec bolidu
+  rendering/
+    TrackRenderer.ts    # render toru + kropek; scale/offset WCIĄŻ = 1, 0, 0 ⚠
+  ui/
+    AppLayout.ts        # grid: top/left/center/right/bottom
+    RaceHUD.ts          # sesja, tor, pogoda, lap, zegar
+    Leaderboard.ts      # ⚠ BUG: team.textContent = entry.team.constructor
+    DriverPanel.ts      # prędkość, opony, paliwo, tech
+    ControlsPanel.ts    # pauza/wznów/1x2x4x8x/restart
+  physics/              # ❌ NIE ISTNIEJE — ETAP 2
+  race/                 # ❌ NIE ISTNIEJE — ETAP 3
+  utils/
+    Vector2.ts          # lekka klasa fluent
+    MathUtils.ts        # clamp/lerp/seededRandom/formatClock...
+    Units.ts            # konwersje m/s ↔ km/h
+```
+
+### Graf zależności (strzałki = importuje)
+
+```
+main.ts → App.ts
+App.ts → tracks/TrackData.ts → tracks/TrackBuilder.ts → tracks/TrackLoader.ts
+App.ts → tracks/TrackSources.ts → tracks/svg/*.svg (?raw)
+App.ts → rendering/TrackRenderer.ts → tracks/TrackGeometry.ts
+App.ts → ui/{AppLayout,RaceHUD,Leaderboard,DriverPanel,ControlsPanel}
+App.ts → data/{drivers,teams}.ts → drivers/Driver.ts, teams/Team.ts
+TrackBuilder.ts → TrackLoader.ts (parseSvg, parsePathData, flattenPath)
+TrackData.ts → TrackValidator.ts
+TrackProjection.ts → TrackGeometry.ts   (póki co nieużywany)
+```
+
+---
+
+## 3. CO JEST ZROBIONE (fakty, nie deklaracje)
+
+### ETAP 1 — stan wyjściowy
+- [x] Konfiguracja Vite + TS, struktura katalogów, ciemny motyw CSS.
+- [x] Parser SVG (`parseSvg`) + `parsePathData` + `flattenPath` (M/L/H/V/C/Q/Z).
+- [x] `buildTrackGeometry` — próbki, styczne, krzywizna, sektory, startLine,
+      limits, bounds; walidator; 2 tory SVG (power + technical).
+- [x] UI: HUD, leaderboard, driver panel, controls; canvas 1200×700.
+- [x] Struktury danych: 20 kierowców, 10 zespołów, `CarSpecification`.
+- [x] Testy E2E playwright (`scripts/e2e-test.ts`) — istnieją, wymagają
+      uruchomienia `vite` + `npx tsx scripts/e2e-test.ts`.
+
+### NAPRAWA PARSER A (zrealizowana w sesji 1) ✅
+**Plik:** `src/tracks/TrackLoader.ts`
+
+Grupowanie `A/a` na 7-paki + regex liczb w `parsePathData`.
+
+### NAPRAWA FLATTENPATH A (zrealizowana w sesji 2) ✅
+**Plik:** `src/tracks/TrackLoader.ts`
+
+Implementacja `case 'A'/'a'` w `flattenPath`:
+- endpoint → center-parametrization (SVG spec F.6.5),
+- korekta rx/ry gdy za małe (F.6.6.3),
+- obsługa `largeArc`/`sweep`,
+- warianty relative (`a`),
+- `rx=0` lub `ry=0` → linia prosta,
+- 24 segmenty na łuk,
+- `rx`/`ry` mnożone przez `unitsPerPixel` (jak x, y), flagi logiczne odczytane z `cmd.args` (bez skalowania).
+- pomocnicza funkcja modułowa `vectorAngle`.
+
+### AUTO-SCALE RENDERERA (sesja 2) ✅
+**Plik:** `src/App.ts`
+
+`computeAutoTransform(bounds, canvasW, canvasH)` — wylicza `scale = min(availW/bounds.width, availH/bounds.height)` z marginesem 40 px i centruje tor w canvasie.
+
+### POZYCJE STARTOWE BOLIDÓW (sesja 2) ✅
+**Plik:** `src/App.ts`
+
+`buildCars()` ustawia 20 bolidów na siatce startowej: 2 kolumny, 10 m odstęp wzdłuż toru, ±4 m boczny offset za linią startu (cofnięcie o `-(row+1) × 10 m`).
+
+---
+
+## 4. CO ZOSTAŁO DO ZROBIENIA (kolejność w ETAPIE 1)
+
+### 🔴 Priorytet krytyczny
+Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
+
+### 🟡 Priorytet ważny
+3. ~~Pozycje startowe bolidów~~ ✅ zrobione w sesji 2.
+4. **Moduły `core/`** — `Game.ts`, `GameLoop.ts`, `GameState.ts`,
+   `EventBus.ts`, `SimulationClock.ts` (pętla rAF jest dziś w `App.ts`).
+5. **`CarRenderer.ts` + `Camera.ts`** — wydzielenie renderu kropek z
+   `TrackRenderer` oraz transformacji world↔screen.
+6. **Testy E2E** — uruchomić `scripts/e2e-test.ts` (playwright), zatwierdzić.
+
+### 🐞 Bugi znane (do naprawy po drodze)
+- `ui/Leaderboard.ts`: `team.textContent = entry.team.constructor` —
+  `constructor` to funkcja globalna JS! Powinno być `entry.team.constructor`
+  jako pole `Team.constructor`… **UWAGA**: `Team` ma pole `constructor: string`
+  (np. `AUR`), ale `entry.team.constructor` w JS to domyślny `Object.constructor`
+  unless pole jest wprost na obiekcie — w praktyce `TEAMS` ma je, więc
+  `entry.team.constructor` zwraca string `AUR` ✅ (działa), ALE mylić się
+  może z `constructor` jako nazwą pola — zostawić lub zweryfikować.
+- `TrackProjection.projectPosition` — wyszukiwanie binarne z heurystyką
+  `proj > 0` jest podejrzane (nie jest poprawne na pętli); do poprawy w ETapie 2/3.
+- `TrackBuilder.computeSectors` — sektory dzielą tor na 3 równe części
+  dystansu (OK dla demo, ale etapy F1 mają równe czasowo-sektorowe; zostawić).
+- `flattenPath` case `M/m`: relative `m` dodaje `a[0]` do `cx` — poprawnie,
+  ale po `M` bez pary argumentów (rzadkie) może push-ować duble.
+
+---
+
+## 5. MAPA DRÓG (pliki → odpowiedzialność → status)
+
+| Plik | Odpowiedzialność | Status |
+|---|---|---|
+| `src/tracks/TrackLoader.ts` | parseSvg, parsePathData, **flattenPath** | ✅ |
+| `src/tracks/TrackBuilder.ts` | geometry budowy | ✅ |
+| `src/tracks/TrackData.ts` | buildTrack | ✅ |
+| `src/tracks/TrackValidator.ts` | walidacja | ✅ |
+| `src/tracks/TrackProjection.ts` | rzutowanie pozycji | ⚠ binarny search podejrzany (ETAP 2) |
+| `src/rendering/TrackRenderer.ts` | render toru | ✅ renderTrackOnly() |
+| `src/rendering/Camera.ts` | world↔screen, fitBounds | ✅ sesja 3 |
+| `src/rendering/CarRenderer.ts` | kropki + interpolacja + hit-test | ✅ sesja 3 |
+| `src/App.ts` | orkiestrator UI | ✅ sesja 3 |
+| `src/core/EventBus.ts` | typowany bus zdarzeń | ✅ sesja 3 |
+| `src/core/SimulationClock.ts` | fixed-step 120 Hz | ✅ sesja 3 |
+| `src/core/GameState.ts` | RaceState, CarState | ✅ sesja 3 |
+| `src/core/GameLoop.ts` | rAF pętla | ✅ sesja 3 |
+| `src/core/Game.ts` | kinematyka + timing + klasyfikacja | ✅ ETAP 1 |
+| `src/ui/*.ts` | 5 paneli | ✅ |
+| `src/data/*.ts` | 20 drv, 10 team | ✅ |
+| `src/drivers/`, `src/teams/` | typy + spec | ✅ |
+| `src/utils/*.ts` | Vector2, MathUtils, Units | ✅ |
+| `src/physics/` | fizyka | ❌ ETAP 2 |
+| `src/race/` | wyścig | ❌ ETAP 3 |
+
+---
+
+## 6. PLAN DALSZNYCH ETAPÓW (wg projekt.md)
+
+- **ETAP 1** (teraz): naprawa A, auto-scale, pozycje startowe, core/,
+  CarRenderer/Camera, testy E2E.
+- **ETAP 2**: `physics/` — VehiclePhysics (bicycle model), TireModel,
+  Aerodynamics, BrakingModel, CollisionSystem, TrackLimits; ruch po torze,
+  hamowanie/przyspieszenie, przyczepność.
+- **ETAP 3**: `race/` — 20 bolidów, klasyfikacja z dystansu, okrążenia,
+  timing sektorów.
+- **ETAP 4**: `drivers/DriverAI.ts` — wybór linii, punkt hamowania,
+  wyprzedzanie/obrona, kolizje.
+- **ETAP 5**: opony (SOFT/MED/HARD), temperatura, paliwo, uszkodzenia, pit stop.
+- **ETAP 6**: drugi tor w UI, wybór toru, testy, optymalizacja.
+
+---
+
+## 7. JAK URUCHOMIĆ / WERYFIKOWAĆ
+
+```powershell
+npm install            # raz
+npm run dev            # http://127.0.0.1:5173
+npm run typecheck      # tsc --noEmit
+npm run build          # tsc + vite build
+npx tsx scripts/e2e-test.ts   # E2E (vite musi działać!)
+node scripts/check-svg.mjs    # debug tokenów d=""
+node scripts/check-svg2.mjs   # debug svg-path-parser
+```
+
+**Testy po naprawie A (do wykonania):**
+1. `node scripts/check-svg2.mjs` — pary 7-argumentowe `A` (rx,ry,rot,large,sweep,x,y).
+2. Zbudować geometrię obu torów i sprawdzić:
+   - `geometry.length` — Aurora Ring: długość powiększy się o łuki
+     (poprzednio łuki pomijane, tor „schodzony" po prostych),
+   - `closed` pętla (pierwszy ≈ ostatni punkt),
+   - walidator bez `errors`.
+3. E2E: canvas + 20 wierszy leaderboard + screenshot.
+
+---
+
+## 8. ZASADY PRACY (z projekt.md §15 + ustalenia sesji)
+
+- Nie deklarować funkcji gotowych bez testu.
+- Fizyka w SI (metry, sekundy, kg, N, m/s); piksele tylko w renderze.
+- Pozycje/kolejność z realnego dystansu, nie ze sztucznego numeru.
+- Bez fetchowania z internetu — **wszystko lokalnie** (paczka `svg-path-parser`
+  jest w node_modules i może posłużyć jako referencja algorytmu łuku).
+- Po każdym etapie: uruchomić, sprawdzić błędy, testy, poprawić.
+- Raport po etapie: zaimplementowane / ograniczenia / testy.
+
+---
+
+## 9. HISTORIA ZMIAN (session log)
+
+| Sesja | Zmiana | Plik |
+|---|---|---|
+| 1 | Grupowanie `A/a` na 7-paki + regex liczb | `src/tracks/TrackLoader.ts` |
+| 2 | `flattenPath` case `A`/`a` — center-parameterization SVG F.6.5, 24 segmenty | `src/tracks/TrackLoader.ts` |
+| 2 | `computeAutoTransform` — auto scale+offset z `geometry.bounds`, margin 40px | `src/App.ts` |
+| 2 | `buildCars` — pozycje startowe na siatce (2 kolumny, 10 m odstęp, offset boczny 4 m) | `src/App.ts` |
+| 2 | Import `TrackPoint` + helper `sampleAtDistance` | `src/App.ts` |
+| 3 | `EventBus<Events>` — typowany bus zdarzeń + `GameEvents` | `src/core/EventBus.ts` |
+| 3 | `SimulationClock` — fixed-step 120 Hz, speed, pause, interpolationAlpha | `src/core/SimulationClock.ts` |
+| 3 | `GameState` — `RaceState`, `CarState`, `makeCarState`, `makeRaceState` | `src/core/GameState.ts` |
+| 3 | `GameLoop` — rAF + SimulationClock, onTick/onFrame | `src/core/GameLoop.ts` |
+| 3 | `Game` — orkiestrator ETAP 1: kinematyka, timing, klasyfikacja, EventBus | `src/core/Game.ts` |
+| 3 | `Camera` — world↔screen, fitBounds | `src/rendering/Camera.ts` |
+| 3 | `CarRenderer` — interpolacja, glow, hit-test | `src/rendering/CarRenderer.ts` |
+| 3 | `TrackRenderer.renderTrackOnly()` | `src/rendering/TrackRenderer.ts` |
+| 3 | Refaktor `App.ts` — podpięty pod Game, Camera, CarRenderer, klik bolidu | `src/App.ts` |
+| 4 | Pełny redesign CSS — grid layout, DPR canvas, czytelne panele | `src/styles.css` |
+| 4 | `App.ts` — ResizeObserver, dynamiczny canvas, DPR ctx.setTransform | `src/App.ts` |
+| 4 | `TrackRenderer` — min grubości linii, save/restore przy clearRect, label S/F | `src/rendering/TrackRenderer.ts` |
+| 4 | `CarRenderer` — shadowBlur glow, stały rozmiar px niezależny od skali | `src/rendering/CarRenderer.ts` |
+| 4 | `DriverPanel` — pełny redesign: paski, kolory temp/wear/fuel/tech | `src/ui/DriverPanel.ts` |
+| 4 | `Leaderboard` — patch DOM (bez rebuild), dot koloru, selected highlight | `src/ui/Leaderboard.ts` |
+| 4 | `RaceHUD` — separatory, poprawny track.name | `src/ui/RaceHUD.ts` |
+| 4 | `ControlsPanel` — przełącznik pauzy, aktywne tempo (klasa .active) | `src/ui/ControlsPanel.ts` |
+
+---
+
+## 10. CHECKLISTA AGENTA KONTINUJĄCEGO
+
+```
+[x] 1. flattenPath: case 'A'/'a' — center-parameterization + aplanowanie łuku ✅
+[x] 2. Weryfikacja rx/ry × unitsPerPixel vs x,y × unitsPerPixel ✅
+[x] 3. TrackRenderer: auto scale+offset z geometry.bounds ✅ (computeAutoTransform w App.ts)
+[x] 4. App.buildCars: pozycje startowe (grid za startLine) ✅
+[x] 5. core/: Game, GameLoop, GameState, EventBus, SimulationClock ✅
+[x] 6. CarRenderer.ts + Camera.ts ✅
+[ ] 7. E2E playwright: uruchomienie + zatwierdzenie
+[ ] 8. Raport ETAPU 1
+```

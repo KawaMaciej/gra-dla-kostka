@@ -1,0 +1,204 @@
+/**
+ * DriverPanel — prawy panel z wybranym kierowcą.
+ */
+
+import type { Driver } from '../drivers/Driver';
+import type { Team } from '../teams/Team';
+
+export interface DriverPanelData {
+  driver: Driver;
+  team: Team;
+  speed: number;    // km/h
+  tireTemp: number; // °C
+  tireWear: number; // 0–100 %
+  fuel: number;     // kg
+  tech: number;     // 0–100 %
+  lap: number;
+  lapTime: number;  // s
+  bestLap: number | null; // s
+  rank: number;
+}
+
+export class DriverPanel {
+  private container: HTMLElement;
+
+  // Pola nagłówka
+  private elNum!:    HTMLElement;
+  private elName!:   HTMLElement;
+  private elTeam!:   HTMLElement;
+  private elCountry!: HTMLElement;
+
+  // Pola statystyk
+  private elRank!:     HTMLElement;
+  private elLap!:      HTMLElement;
+  private elSpeed!:    HTMLElement;
+  private elLapTime!:  HTMLElement;
+  private elBestLap!:  HTMLElement;
+
+  // Pola z paskami
+  private elTireTempVal!: HTMLElement;
+  private elTireWearVal!: HTMLElement;
+  private elTireWearBar!: HTMLElement;
+  private elFuelVal!:     HTMLElement;
+  private elFuelBar!:     HTMLElement;
+  private elTechVal!:     HTMLElement;
+  private elTechBar!:     HTMLElement;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.build();
+  }
+
+  private build(): void {
+    this.container.innerHTML = '';
+    this.container.classList.add('driver-panel');
+
+    // ── Nagłówek ──────────────────────────────────────────
+    const header = el('div', 'driver-panel-header');
+    const title  = el('div', 'driver-panel-title');
+    title.textContent = 'WYBRANY KIEROWCA';
+
+    const nameRow = el('div', 'dp-name-row');
+    this.elNum  = el('div', 'driver-num');
+    this.elName = el('div', 'driver-name');
+    nameRow.append(this.elNum, this.elName);
+
+    this.elTeam    = el('div', 'driver-team');
+    this.elCountry = el('div', 'driver-country');
+
+    header.append(title, nameRow, this.elTeam, this.elCountry);
+
+    // ── Statystyki ─────────────────────────────────────────
+    const stats = el('div', 'driver-stats');
+
+    // Pozycja / okrążenie
+    const row1 = el('div', 'dp-row2');
+    const posBlock  = this.makeStatBlock('POZYCJA');
+    const lapBlock  = this.makeStatBlock('OKRĄŻENIE');
+    this.elRank = posBlock.val;
+    this.elLap  = lapBlock.val;
+    row1.append(posBlock.wrap, lapBlock.wrap);
+
+    // Prędkość
+    const speedBlock = this.makeStatBlock('PRĘDKOŚĆ');
+    this.elSpeed = speedBlock.val;
+
+    const ltBlock   = this.makeStatBlock('CZAS OKRĄŻENIA');
+    const bestBlock = this.makeStatBlock('BEST LAP');
+    this.elLapTime = ltBlock.val;
+    this.elBestLap = bestBlock.val;
+
+    const tireBlock = this.makeStatBlock('TEMP. OPON');
+    this.elTireTempVal = tireBlock.val;
+
+    // Zużycie opon (z paskiem)
+    const wearBlock = this.makeBarBlock('ZUŻYCIE OPON');
+    this.elTireWearVal = wearBlock.val;
+    this.elTireWearBar = wearBlock.bar;
+
+    // Paliwo (z paskiem)
+    const fuelBlock = this.makeBarBlock('PALIWO');
+    this.elFuelVal = fuelBlock.val;
+    this.elFuelBar = fuelBlock.bar;
+
+    // Stan techniczny (z paskiem)
+    const techBlock = this.makeBarBlock('STAN TECH.');
+    this.elTechVal = techBlock.val;
+    this.elTechBar = techBlock.bar;
+
+    stats.append(
+      row1,
+      speedBlock.wrap,
+      ltBlock.wrap,
+      bestBlock.wrap,
+      tireBlock.wrap,
+      wearBlock.wrap,
+      fuelBlock.wrap,
+      techBlock.wrap,
+    );
+
+    this.container.append(header, stats);
+  }
+
+  private makeStatBlock(label: string): { wrap: HTMLElement; val: HTMLElement } {
+    const wrap    = el('div', 'stat-block');
+    const lbl     = el('div', 'stat-label');
+    lbl.textContent = label;
+    const val     = el('span', 'stat-value');
+    wrap.append(lbl, val);
+    return { wrap, val };
+  }
+
+  private makeBarBlock(label: string): { wrap: HTMLElement; val: HTMLElement; bar: HTMLElement } {
+    const wrap    = el('div', 'stat-block');
+    const lbl     = el('div', 'stat-label');
+    lbl.textContent = label;
+    const valRow  = el('div', 'dp-bar-row');
+    const val     = el('span', 'stat-value');
+    const barWrap = el('div', 'stat-bar-wrap');
+    const bar     = el('div', 'stat-bar');
+    barWrap.append(bar);
+    valRow.append(val, barWrap);
+    wrap.append(lbl, valRow);
+    return { wrap, val, bar };
+  }
+
+  update(data: DriverPanelData): void {
+    // Nagłówek
+    this.elNum.textContent     = `#${data.driver.number}`;
+    this.elNum.style.color     = data.team.color;
+    this.elName.textContent    = `${data.driver.firstName} ${data.driver.lastName}`;
+    this.elTeam.textContent    = data.team.name;
+    this.elTeam.style.color    = data.team.color;
+    this.elCountry.textContent = data.driver.country;
+
+    // Klasyfikacja
+    this.elRank.textContent = `P${data.rank}`;
+    this.elLap.textContent  = `${data.lap}`;
+
+    // Prędkość
+    this.elSpeed.innerHTML =
+      `${data.speed.toFixed(0)}<span class="stat-unit">km/h</span>`;
+
+    // Czas okrążenia
+    this.elLapTime.textContent = formatTime(data.lapTime);
+    this.elBestLap.textContent = data.bestLap !== null ? formatTime(data.bestLap) : '—';
+
+    // Temperatura opon
+    const tempColor = data.tireTemp < 70 ? '#8ecae6' : data.tireTemp > 100 ? '#ff6b35' : '#00e676';
+    this.elTireTempVal.innerHTML =
+      `${data.tireTemp.toFixed(0)}<span class="stat-unit">°C</span>`;
+    this.elTireTempVal.style.color = tempColor;
+
+    // Zużycie opon (0=nowe → 100%=zużyte)
+    const wearPct = Math.min(data.tireWear, 100);
+    this.elTireWearVal.innerHTML = `${wearPct.toFixed(0)}<span class="stat-unit">%</span>`;
+    this.elTireWearBar.style.width = `${wearPct}%`;
+    this.elTireWearBar.className   = `stat-bar ${wearPct > 70 ? 'red' : wearPct > 40 ? 'yellow' : 'green'}`;
+
+    // Paliwo (110 kg max)
+    const fuelPct = Math.min((data.fuel / 110) * 100, 100);
+    this.elFuelVal.innerHTML = `${data.fuel.toFixed(1)}<span class="stat-unit">kg</span>`;
+    this.elFuelBar.style.width = `${fuelPct}%`;
+    this.elFuelBar.className   = `stat-bar ${fuelPct < 20 ? 'red' : fuelPct < 40 ? 'yellow' : 'blue'}`;
+
+    // Stan techniczny
+    const techPct = Math.min(data.tech, 100);
+    this.elTechVal.innerHTML   = `${techPct.toFixed(0)}<span class="stat-unit">%</span>`;
+    this.elTechBar.style.width = `${techPct}%`;
+    this.elTechBar.className   = `stat-bar ${techPct < 60 ? 'red' : techPct < 80 ? 'yellow' : 'green'}`;
+  }
+}
+
+function el(tag: string, className: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = className;
+  return e;
+}
+
+function formatTime(s: number): string {
+  if (!Number.isFinite(s) || s <= 0) return '—';
+  const m  = Math.floor(s / 60);
+  const ss = (s % 60).toFixed(3).padStart(6, '0');
+  return `${m}:${ss}`;
+}

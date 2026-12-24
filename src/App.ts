@@ -1,0 +1,234 @@
+/**
+ * App — powłoka UI aplikacji (ETAP 1).
+ *
+ * Odpowiada za:
+ *  - zbudowanie layoutu, canvasu, paneli UI,
+ *  - utworzenie instancji Game i podpięcie jej do UI,
+ *  - delegowanie pętli do Game (który używa GameLoop + SimulationClock),
+ *  - obsługę zdarzeń (kliknięcie bolidu, przyciski kontrolek).
+ *
+ * Canvas jest pozycjonowany absolutnie w .app-center i dopasowuje swój
+ * rozmiar pikselowy do rzeczywistych wymiarów kontenera (ResizeObserver).
+ */
+
+import { buildTrack } from './tracks/TrackData';
+import { TRACK_SVG_SOURCES } from './tracks/TrackSources';
+import { TrackRenderer } from './rendering/TrackRenderer';
+import { Camera } from './rendering/Camera';
+import { CarRenderer } from './rendering/CarRenderer';
+import type { CarRenderData } from './rendering/CarRenderer';
+import { AppLayout } from './ui/AppLayout';
+import { RaceHUD, type RaceHudData } from './ui/RaceHUD';
+import { Leaderboard, type LeaderboardEntry } from './ui/Leaderboard';
+import { DriverPanel, type DriverPanelData } from './ui/DriverPanel';
+import { ControlsPanel } from './ui/ControlsPanel';
+import { DRIVERS } from './data/drivers';
+import { TEAMS } from './data/teams';
+import { Game } from './core/Game';
+import { formatClock } from './utils/MathUtils';
+import type { Track } from './tracks/Track';
+
+export class App {
+  private layout: AppLayout;
+  private hud: RaceHUD;
+  private leaderboard: Leaderboard;
+  private driverPanel: DriverPanel;
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private centerPanel: HTMLElement;
+
+  private camera: Camera;
+  private trackRenderer: TrackRenderer;
+  private carRenderer: CarRenderer;
+  private game: Game;
+  private track: Track;
+
+  constructor() {
+    const root = document.getElementById('app')!;
+    root.classList.add('app-root');
+
+    this.layout = new AppLayout({ root });
+    this.centerPanel = this.layout.getCenterPanel();
+
+    // Canvas — absolutne pozycjonowanie, rozmiar przez ResizeObserver
+    this.canvas = document.createElement('canvas');
+    this.canvas.classList.add('track-canvas');
+    this.centerPanel.append(this.canvas);
+
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) throw new Error('App: brak kontekstu 2D.');
+    this.ctx = ctx;
+
+    // UI panele
+    this.hud = new RaceHUD(this.layout.getTopBar());
+    this.leaderboard = new Leaderboard(this.layout.getLeftPanel());
+    this.driverPanel = new DriverPanel(this.layout.getRightPanel());
+    new ControlsPanel(this.layout.getBottomBar(), {
+      onPause:    () => this.game.pause(),
+      onResume:   () => this.game.resume(),
+      onSpeed:    (s) => this.game.setSpeed(s),
+      onRestart:  () => this.game.restart(),
+    });
+
+    // Wczytaj tor
+    const result = buildTrack(TRACK_SVG_SOURCES[0]);
+    this.track = result.track;
+
+    // Kamera i renderery — inicjalizowane z rozmiarami tymczasowymi,
+    // ResizeObserver natychmiast wywoła onResize z prawdziwymi wymiarami.
+    this.camera = new Camera();
+
+    this.trackRenderer = new TrackRenderer({
+      canvas: this.canvas,
+      geometry: this.track.geometry,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    });
+
+    this.carRenderer = new CarRenderer(this.ctx, this.camera);
+
+    // Game — symulacja
+    this.game = new Game(this.track, DRIVERS, TEAMS);
+    this.game.onFrame = (alpha) => this.render(alpha);
+
+    // Obserwuj zmiany rozmiaru centrum i dopasuj canvas
+    const ro = new ResizeObserver(() => this.onResize());
+    ro.observe(this.centerPanel);
+    this.onResize(); // natychmiast przy starcie
+
+    // Obsługa kliknięcia bolidu
+    this.canvas.addEventListener('click', (e) => this.onCanvasClick(e));
+
+    // Log okrążeń w konsoli
+    this.game.bus.on('lapCompleted', ({ driverId, lap, lapTime }) => {
+      const driver = this.game.getDriver(driverId);
+      if (driver) console.debug(`Lap ${lap} — ${driver.abbrev}: ${lapTime.toFixed(3)} s`);
+    });
+
+    this.game.start();
+  }
+
+  // ── Resize ────────────────────────────────────────────────────────────────
+
+  private onResize(): void {
+    const w = this.centerPanel.clientWidth;
+    const h = this.centerPanel.clientHeight;
+    if (w === 0 || h === 0) return;
+
+    const dpr = Math.min(window.devicePixelRatio ?? 1, 2);
+    this.canvas.width  = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+
+    // Resetuj transform i ustaw skalę DPR (nie kumuluje się po każdym resize)
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Przelicz kamerę — pracuje w CSS px (bez DPR)
+    this.camera.fitBounds(this.track.geometry.bounds, w, h, 32);
+
+    // Zaktualizuj renderer toru
+    this.trackRenderer.setTransform(
+      this.camera.scale,
+      this.camera.offsetX,
+      this.camera.offsetY,
+    );
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  private render(alpha: number): void {
+    const state = this.game.state;
+
+    // HUD
+    const hudData: RaceHudData = {
+      track: this.track,
+      sessionName: 'RACE',
+      weather: state.weather,
+      lap: state.currentLap,
+      clock: formatClock(state.raceTime),
+    };
+    this.hud.update(hudData);
+
+    // Leaderboard
+    const sorted = this.game.getCarsSortedByRank();
+    const entries: LeaderboardEntry[] = sorted.map((car) => {
+      const driver = this.game.getDriver(car.driverId)!;
+      const team   = this.game.getTeamByDriver(car.driverId)!;
+      return {
+        driver,
+        team,
+        position: car.position_rank,
+        distance: car.totalDistance,
+        lapTime: car.currentLapTime,
+        selected: car.driverId === state.selectedDriverId,
+      };
+    });
+    this.leaderboard.update(entries);
+
+    // Driver panel
+    const selId    = state.selectedDriverId ?? DRIVERS[0].id;
+    const selCar   = state.cars.get(selId);
+    const selDriver = this.game.getDriver(selId);
+    const selTeam  = this.game.getTeamByDriver(selId);
+    if (selCar && selDriver && selTeam) {
+      const panelData: DriverPanelData = {
+        driver:   selDriver,
+        team:     selTeam,
+        speed:    selCar.speed * 3.6,
+        tireTemp: selCar.tireTemp,
+        tireWear: selCar.tireWear * 100,
+        fuel:     selCar.fuel,
+        tech:     selCar.techCondition * 100,
+        lap:      selCar.lapsCompleted + 1,
+        lapTime:  selCar.currentLapTime,
+        bestLap:  selCar.bestLapTime === Infinity ? null : selCar.bestLapTime,
+        rank:     selCar.position_rank,
+      };
+      this.driverPanel.update(panelData);
+    }
+
+    // Canvas
+    this.trackRenderer.renderTrackOnly();
+
+    const cars: CarRenderData[] = sorted.map((car) => {
+      const driver = this.game.getDriver(car.driverId)!;
+      const team   = this.game.getTeamByDriver(car.driverId)!;
+      return {
+        id:           car.driverId,
+        number:       driver.number,
+        abbrev:       driver.abbrev,
+        color:        team.color,
+        position:     car.position,
+        prevPosition: car.prevPosition,
+        selected:     car.driverId === state.selectedDriverId,
+      };
+    });
+
+    this.carRenderer.render(cars, alpha);
+  }
+
+  // ── Interakcja ────────────────────────────────────────────────────────────
+
+  private onCanvasClick(e: MouseEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const cssSx = e.clientX - rect.left;
+    const cssSy = e.clientY - rect.top;
+
+    const state = this.game.state;
+    const cars: CarRenderData[] = Array.from(state.cars.values()).map((car) => {
+      const driver = this.game.getDriver(car.driverId)!;
+      const team   = this.game.getTeamByDriver(car.driverId)!;
+      return {
+        id:       car.driverId,
+        number:   driver.number,
+        abbrev:   driver.abbrev,
+        color:    team?.color ?? '#fff',
+        position: car.position,
+        selected: car.driverId === state.selectedDriverId,
+      };
+    });
+
+    const hit = this.carRenderer.hitTest(cars, cssSx, cssSy);
+    this.game.selectDriver(hit);
+  }
+}

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" data-units-per-pixel="1">
+  <!--
+    Circuit-02 "Meridian Loop" — tor techniczny (ETAP 1).
+    Charakter: duża liczba zakrętów o różnych promieniach (typ "technical").
+    Ścieżka `center` jest zamkniętą pętlą (Z na końcu).
+    unitsPerPixel = 1 → 1 jednostka SVG = 1 metr.
+  -->
+  <path
+    data-role="center"
+    d="M 100 120
+       L 420 120
+       A 40 40 0 0 1 460 160
+       L 460 240
+       A 40 40 0 0 0 500 280
+       L 700 280
+       A 40 40 0 0 1 740 320
+       L 740 400
+       A 40 40 0 0 0 780 440
+       L 900 440
+       A 40 40 0 0 1 940 480
+       L 940 520
+       A 40 40 0 0 1 900 560
+       L 300 560
+       A 40 40 0 0 0 260 520
+       L 260 440
+       A 40 40 0 0 0 220 400
+       L 100 400
+       A 40 40 0 0 1 60 360
+       L 60 200
+       A 40 40 0 0 1 100 160
+       Z"
+  />
+</svg>
