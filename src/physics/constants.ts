@@ -1,0 +1,77 @@
+/**
+ * Stałe modelu fizycznego (ETAP 2). Wszystkie wartości w układzie SI.
+ *
+ * Uproszczenia są świadome i opisane w RAPORT_ETAP2.md:
+ *  - jedna przekładnia o stałym przełożeniu (zamiast skrzyni biegów),
+ *  - opony jako pojedyncza para osi (model rowerowy),
+ *  - temperatura i zużycie opon jako wartości jednej para (nie per koło).
+ */
+
+/** Przyspieszenie ziemskie (m/s²). */
+export const GRAVITY = 9.81;
+
+/** Gęstość powietrza na poziomie morza, ~15 °C (kg/m³). */
+export const AIR_DENSITY = 1.225;
+
+/** Uproszczone przełożenie napędu (moment silnika → koło). */
+export const GEAR_RATIO = 12;
+
+/** Sprawność silnika (moc na kołach / moc silnika). */
+export const ENGINE_EFFICIENCY = 0.92;
+
+/** Udział docisku przypadający na oś przednią (reszta na tylną). */
+export const DOWNFORCE_FRONT_SHARE = 0.45;
+
+/** Środek ciężkości od osi przedniej jako ułamek rozstawu osi. */
+export const CG_FROM_FRONT_RATIO = 0.54;
+
+/** Sztywność poślizgu opony: Cα = k · Fz (1/rad). */
+export const CORNER_STIFFNESS_PER_LOAD = 25;
+
+/** Maksymalny kąt skrętu kół przednich (rad) ≈ 23°. */
+export const MAX_STEER_ANGLE = 0.4;
+
+/** Maksymalna szybkość zmiany kąta skrętu (rad/s). */
+export const STEER_RATE_LIMIT = 1.5;
+
+/** Podkroków fizyki na jeden tik gry (stabilność całkowania). */
+export const PHYSICS_SUBSTEPS = 4;
+
+/** Dolna granica prędkości w mianowniku kąta poślizgu (m/s). */
+export const LOW_SPEED_FLOOR = 3;
+
+/** Mnożnik przyczepności poza asfaltem (pobocze / żwir). */
+export const OFF_TRACK_GRIP_FACTOR = 0.7;
+
+/** Zużycie paliwa na metr (kg/m) ≈ 1,8 kg na okrążenie. */
+export const FUEL_BURN_PER_METER = 0.0006;
+
+/** Zużycie opon na metr (0..1 na metr). ~30 okrążeń do zużycia 100 %. */
+export const TIRE_WEAR_PER_METER = 0.000012;
+
+/** Temperatura otoczenia (°C) — chłodzenie opon. */
+export const AMBIENT_TEMP = 35;
+
+/** Optymalna temperatura opon (°C) i szerokość okna pracy. */
+export const TIRE_TEMP_OPTIMUM = 90;
+export const TIRE_TEMP_WINDOW = 30;
+
+/** Nagrzewanie opon: moc (W) ≈ (|Fy|+|Fx|) · v · HEAT_COEF. */
+export const TIRE_HEAT_COEF = 0.000015;
+/** Chłodzenie opon: 1/s · (T − T_otocz.) · (1 + v/50). */
+export const TIRE_COOL_COEF = 0.04;
+
+/** Ograniczenie prędkości w profilu (m/s) — zabezpieczenie dla prostych. */
+export const PROFILE_VMAX = 120;
+
+/** Maksymalna odległość boczna linii wyścigowej od osi toru (m). Połowa toru = 6 m. */
+export const RACING_LINE_MAX_OFFSET = 4.5;
+
+/** Krzywizna (1/m), przy której linia wyścigowa dochodzi do maksymalnego odchylenia. */
+export const RACING_LINE_REF_CURVATURE = 0.02;
+
+/** Jak daleko w przód kierowca "widzi" zakręt, by ustawić się na jego zewnątrz (m). */
+export const RACING_LINE_LOOKAHEAD_M = 30;
+
+/** Długość wygładzania linii wyścigowej (m) — zapobiega gwałtownym przeskokom przez szykany. */
+export const RACING_LINE_SMOOTH_M = 60;

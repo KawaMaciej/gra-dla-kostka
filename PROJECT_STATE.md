@@ -66,7 +66,7 @@ src/
     Leaderboard.ts      # ⚠ BUG: team.textContent = entry.team.constructor
     DriverPanel.ts      # prędkość, opony, paliwo, tech
     ControlsPanel.ts    # pauza/wznów/1x2x4x8x/restart
-  physics/              # ❌ NIE ISTNIEJE — ETAP 2
+  physics/              # ✅ ETAP 2 — model rowerowy, opony, aero, sterowanie, linia
   race/                 # ❌ NIE ISTNIEJE — ETAP 3
   utils/
     Vector2.ts          # lekka klasa fluent
@@ -184,18 +184,18 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
 | `src/data/*.ts` | 20 drv, 10 team | ✅ |
 | `src/drivers/`, `src/teams/` | typy + spec | ✅ |
 | `src/utils/*.ts` | Vector2, MathUtils, Units | ✅ |
-| `src/physics/` | fizyka | ❌ ETAP 2 |
+| `src/physics/` | fizyka: VehicleDynamics, TireModel, Aerodynamics, SpeedProfile, DriverController, TrackFrame, PhysicsEngine | ✅ ETAP 2 |
 | `src/race/` | wyścig | ❌ ETAP 3 |
 
 ---
 
 ## 6. PLAN DALSZNYCH ETAPÓW (wg projekt.md)
 
-- **ETAP 1** (teraz): naprawa A, auto-scale, pozycje startowe, core/,
+- **ETAP 1**: ✅ naprawa A, auto-scale, pozycje startowe, core/,
   CarRenderer/Camera, testy E2E.
-- **ETAP 2**: `physics/` — VehiclePhysics (bicycle model), TireModel,
-  Aerodynamics, BrakingModel, CollisionSystem, TrackLimits; ruch po torze,
-  hamowanie/przyspieszenie, przyczepność.
+- **ETAP 2** (✅ zrobione, sesja 6): `physics/` — model rowerowy, opony,
+  aerodynamika, profil prędkości i hamowanie, jazda po szerokości toru.
+  Brak: CollisionSystem (ETAP 4), pełna skrzynia biegów.
 - **ETAP 3**: `race/` — 20 bolidów, klasyfikacja z dystansu, okrążenia,
   timing sektorów.
 - **ETAP 4**: `drivers/DriverAI.ts` — wybór linii, punkt hamowania,
@@ -285,4 +285,32 @@ node scripts/check-svg2.mjs   # debug svg-path-parser
 ## 11. SESJA 5 (24.12.2026) — ETAP 1 ZAMKNIĘTY
 
 Szczegóły i ograniczenia: `RAPORT_ETAP1.md`. Testy: `npm test`, `npm run test:e2e`.
-Sekcje 2–6 powyżej opisują miejscami stan historyczny. Następny krok: ETAP 2 (fizyka).
+Sekcje 2–6 powyżej opisują miejscami stan historyczny. Następny krok: ETAP 3 (race/).
+
+---
+
+## 12. SESJA 6 (25.12.2026) — ETAP 2 (fizyka) ZAMKNIĘTY
+
+Szczegóły i ograniczenia: `RAPORT_ETAP2.md`. Testy: `npm test` (27 testów),
+`npm run test:e2e`.
+
+Zrobione:
+- `src/physics/`: stałe SI, aerodynamika (opór, docisk, napęd z mocy i momentu),
+  opony (przyczepność zależna od temperatury i zużycia, nasycenie siły bocznej,
+  koło tarcia), model rowerowy `VehicleDynamics`, profil prędkości z przebiegami
+  wstecznym i w przód, `TrackFrame` (rzut na tor, s/d), sterowanie kierowcy
+  (feedforward + Stanley + hamowanie wyprzedzające), `PhysicsEngine`.
+- `Game.tickCar` używa fizyki; `CarState` ma stan dynamiki (`vehicle`, `offTrack`,
+  `throttle`, `brake`). Kinematyka ETAP 1 usunięta.
+- Jazda po szerokości toru: linia wyścigowa na zewnątrz zakrętów, indywidualne
+  przesunięcie kierowcy (`laneBias`); w UI wskaźnik kierunku na bolidzie i panel
+  z pozycją boczną i przyspieszeniem bocznym.
+- Naprawa geometrii torów: oba SVG miały kąty 90° na połączeniach prostych z łukami
+  (fizyka ich nie przejedzie). Tory wygenerowane ze stycznością ciągłą; test
+  `styczność` pilnuje tego.
+- Naprawa błędu w starym `tickCar`: nie ma już przesuwania po torze; `lateralOffset`
+  to wynik sił (rzut na oś toru).
+
+Znane ograniczenia (do ETAP 4/5): brak kolizji między bolidami (nakładają się),
+brak wyprzedzania, jedna przekładnia o stałym przełożeniu, opony jako jedna para osi,
+kierowca wykorzystuje 60–70 % przyczepności w zakręcie (zapas na uproszczony model opony).

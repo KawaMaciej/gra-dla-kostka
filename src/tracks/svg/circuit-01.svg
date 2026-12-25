@@ -1,23 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" data-units-per-pixel="1">
   <!--
-    Circuit-01 "Aurora Ring" — tor demonstracyjny (ETAP 1).
-    Charakter: długie prosty + mocne hamowania (typ "power").
+    Circuit-01 "Aurora Ring" — tor demonstracyjny (ETAP 2).
+    Charakter: długie proste, zakręty 90° i chicane (typ "power").
+    Wszystkie połączenia prostych z łukami są styczne (brak kątów ostrych),
+    bo model fizyczny nie może przejechać skoku kierunku.
     Ścieżka `center` jest zamkniętą pętlą (Z na końcu).
     unitsPerPixel = 1 → 1 jednostka SVG = 1 metr.
   -->
   <path
     data-role="center"
-    d="M 120 140
-       L 880 140
-       A 120 120 0 0 1 880 380
-       L 320 380
-       A 120 120 0 0 0 320 500
-       L 760 500
-       A 60 60 0 0 1 760 620
-       L 120 620
-       A 60 60 0 0 0 120 500
-       L 120 380
-       A 120 120 0 0 1 120 140
-       Z"
+    d="M 200 140 L 702 140 A 100 100 0 0 1 802 240 L 802 399.65 A 60 60 0 0 1 742 459.65 L 482 459.65 A 80 80 0 0 0 448.19 467.15 L 393.81 492.5 A 80 80 0 0 1 360 500 L 160 500 A 60 60 0 0 1 100 440 L 100 240 A 100 100 0 0 1 200 140 Z"
   />
 </svg>

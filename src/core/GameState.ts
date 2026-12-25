@@ -4,11 +4,12 @@
  * Zasada: GameState NIE zawiera logiki — tylko dane.
  * Game, GameLoop i fizyka go mutują; UI i renderer tylko go czytają.
  *
- * ETAP 1: stan uproszczony (ruch kinematyczny po torze, bez fizyki).
- * ETAP 2+: CarState rozbudowany o model rowerowym.
+ * ETAP 2: CarState zawiera stan dynamiki (model rowerowy) — prędkości, kąt
+ * ustawienia, sterowanie i odchylenie od osi toru liczone przez fizykę.
  */
 
 import { Vector2 } from '../utils/Vector2';
+import { makeVehicleState, type VehicleState } from '../physics/VehicleDynamics';
 
 // ── Fazy wyścigu ─────────────────────────────────────────────────────────────
 
@@ -40,11 +41,17 @@ export interface CarState {
   /** Kąt ustawienia bolidu (radiany). */
   heading: number;
 
-  // Kinematyka ETAP 1 (uproszczona)
-  /** Prędkość wzdłuż toru (m/s). */
+  /** Stan dynamiki (model rowerowy): prędkości, kąt ustawienia, skręt. */
+  vehicle: VehicleState;
+  /** Prędkość bolidu (m/s) — moduł wektora prędkości. */
   speed: number;
-  /** Targetowa prędkość wyznaczana przez AI/silnik (m/s). */
+  /** Prędkość docelowa z profilu toru (m/s). */
   targetSpeed: number;
+  /** Gaz 0..1 i hamulec 0..1 — wyjście sterowania kierowcy. */
+  throttle: number;
+  brake: number;
+  /** Czy bolid jest poza asfaltem. */
+  offTrack: boolean;
 
   // Klasyfikacja
   position_rank: number;
@@ -63,7 +70,7 @@ export interface CarState {
   /** Indeks bieżącego sektora (0, 1, 2). */
   currentSector: number;
 
-  // Uproszczony stan techniczny (ETAP 1)
+  // Stan techniczny
   /** Zużycie opon 0..1 (0 = nowe). */
   tireWear: number;
   /** Temperatura opon (°C). */
@@ -73,7 +80,7 @@ export interface CarState {
   /** Stan techniczny 0..1 (1 = idealny). */
   techCondition: number;
 
-  /** Offset od środka toru (m) — z pola startowego, zanika w trakcie jazdy. */
+  /** Odchylenie boczne od osi toru (m); dodatnie = w lewo od kierunku jazdy. */
   lateralOffset: number;
   /** Czas przekroczenia mety (s); null = jeszcze jedzie. */
   finishTime: number | null;
@@ -116,8 +123,12 @@ export function makeCarState(driverId: string): CarState {
     position: new Vector2(0, 0),
     prevPosition: new Vector2(0, 0),
     heading: 0,
+    vehicle: makeVehicleState(0, 0, 0),
     speed: 0,
     targetSpeed: 0,
+    throttle: 0,
+    brake: 0,
+    offTrack: false,
     position_rank: 0,
     lapStartTime: 0,
     currentLapTime: 0,

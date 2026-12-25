@@ -8,9 +8,10 @@
  *  - docisk/opór: N (przy prędkości referencyjnej)
  *  - rozstaw osi: m
  *
- * Uwaga: `dragCoefficient` i `downforceCoefficient` są współczynnikami
- * (bez wymiaru), a `referenceSpeed` (m/s) definiuje prędkość, przy której
- * współczynniki są mierzone.
+ * Aerodynamika (ETAP 2): `dragCoefficient` = Cd·A, `downforceCoefficient` = Cl·A (m²).
+ *   opór   F = ½·ρ·Cd·A·v²,   docisk F = ½·ρ·Cl·A·v².
+ * `referenceSpeed` nie jest używany przez model fizyczny (współczynniki są podane wprost);
+ * pole zostaje dla zgodności z danymi zespołów.
  */
 export interface CarSpecification {
   /** Masa bolidu w kg (bez paliwa). */
@@ -19,11 +20,11 @@ export interface CarSpecification {
   power: number;
   /** Maksymalny moment obrotowy silnika w N·m. */
   torque: number;
-  /** Koef. oporu aerodynamicznego (Cd·A). */
+  /** Opór aerodynamiczny: Cd·A (m²). */
   dragCoefficient: number;
-  /** Koef. docisku (Ca) — docisk rosnie z kwadratem prędkości. */
+  /** Docisk aerodynamiczny: Cl·A (m²); docisk rośnie z kwadratem prędkości. */
   downforceCoefficient: number;
-  /** Prędkość referencyjna (m/s) dla współczynników aero. */
+  /** Prędkość referencyjna (m/s) — nieużywana w ETAP 2, zachowana dla zgodności. */
   referenceSpeed: number;
   /** Rozstaw osi (m) — używany w modelu rowerowym. */
   wheelbase: number;
@@ -31,13 +32,13 @@ export interface CarSpecification {
   wheelRadius: number;
   /** Opór toczenia — współczynnik (roll). */
   rollingResistance: number;
-  /** Maksymalne opory hamulców (N) — parametr hamulca. */
+  /** Maksymalna siła hamowania całego bolidu (N). */
   brakeForceMax: number;
-  /** Maksymalne hamowanie bolidu (m/s²) — limit hydrauliczny. */
+  /** Udział hamowania przypadający na oś przednią (0..1). */
   brakeTorqueBias: number;
   /** Konfiguracja aerodynamiczna (low/high downforce). */
   aeroConfig: 'low' | 'neutral' | 'high';
-  /** Współczynnik przyczepności bazowej opon (na suchej nawierzchni). */
+  /** Bazowy współczynnik przyczepności opony μ (suchy asfalt). */
   baseGrip: number;
   /** zużycie/opór konstrukcyjny — wpływ na masę efekt. */
   coolingEfficiency: number;

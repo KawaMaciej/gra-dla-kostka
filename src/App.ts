@@ -175,6 +175,8 @@ export class App {
         driver:   selDriver,
         team:     selTeam,
         speed:    selCar.speed * 3.6,
+        lateralOffset: selCar.lateralOffset,
+        lateralG:      Math.abs(selCar.vehicle.ay) / 9.81,
         tireTemp: selCar.tireTemp,
         tireWear: selCar.tireWear * 100,
         fuel:     selCar.fuel,
@@ -200,6 +202,7 @@ export class App {
         color:        team.color,
         position:     car.position,
         prevPosition: car.prevPosition,
+        heading:      car.heading,
         selected:     car.driverId === state.selectedDriverId,
       };
     });

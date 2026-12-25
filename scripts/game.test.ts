@@ -1,36 +1,18 @@
 /**
- * Testy ETAPU 1: geometria toru i logika wyścigu (bez przeglądarki).
+ * Testy ETAPU 1–2: geometria toru i logika wyścigu (bez przeglądarki).
  * Uruchomienie: npm test
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
-// Minimalny zamiennik DOMParser — tylko to, czego używa parseSvg.
-const element = (tag: string) => ({
-  id: '',
-  getAttribute: (name: string) =>
-    tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null,
-});
-(globalThis as any).DOMParser = class {
-  parseFromString(svg: string) {
-    const clean = svg.replace(/<!--[\s\S]*?-->/g, '');
-    const root = element(clean.match(/<svg[^>]*>/)![0]);
-    const paths = (clean.match(/<path[\s\S]*?\/>/g) ?? []).map(element);
-    return { querySelector: () => ({ ...root, querySelectorAll: () => paths }) };
-  }
-};
+import { loadGeometry } from './support/fixtures';
 
-const { buildTrackGeometry } = await import('../src/tracks/TrackBuilder');
 const { Game } = await import('../src/core/Game');
 const { SimulationClock } = await import('../src/core/SimulationClock');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
-const build = (id: string) =>
-  buildTrackGeometry(fs.readFileSync(`src/tracks/svg/${id}.svg`, 'utf8'), {
-    id, name: id, country: 'XX', sectorCount: 3, defaultWidth: 12, direction: 1,
-  });
+const build = loadGeometry;
 
 const DT = 1 / 120;
 
@@ -57,11 +39,24 @@ for (const id of ['circuit-01', 'circuit-02']) {
   });
 }
 
-test('krzywizna łuku R=120 m wynosi 1/120', () => {
+test('krzywizna łuku R=100 m wynosi 1/100 (circuit-01)', () => {
   const curved = build('circuit-01').points.filter((p) => p.curvature > 1e-4);
-  const hits = curved.filter((p) => Math.abs(p.radius - 120) < 2);
-  assert.ok(hits.length > 100, `próbek o R≈120: ${hits.length}`);
+  const hits = curved.filter((p) => Math.abs(p.radius - 100) < 2);
+  assert.ok(hits.length > 100, `próbek o R≈100: ${hits.length}`);
 });
+
+for (const id of ['circuit-01', 'circuit-02']) {
+  test(`${id}: styczność — brak skoków kierunku między próbkami (ETAP 2)`, () => {
+    const pts = build(id).points;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i].tangent;
+      const b = pts[(i + 1) % pts.length].tangent;
+      const turn = Math.abs(Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y));
+      // Najciaśniejszy łuk R=40 m przy próbkach co 2 m daje ~0,05 rad; kąt 90° byłby kolcem.
+      assert.ok(turn < 0.06, `skok kierunku ${turn.toFixed(3)} rad przy próbce ${i}`);
+    }
+  });
+}
 
 test('siatka startowa: bez okrążenia przy pierwszym przejeździe linii', () => {
   const { game, step } = newRace();

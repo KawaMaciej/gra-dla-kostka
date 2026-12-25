@@ -1,14 +1,13 @@
 /**
- * Game — orkiestrator ETAPU 1.
+ * Game — orkiestrator wyścigu (ETAP 2).
  *
  * Łączy:
  *   SimulationClock + GameLoop → stały timestep 120 Hz
  *   GameState (RaceState, CarState[])
  *   EventBus (tick, frame, lapCompleted, sectorCompleted …)
- *   uproszczona kinematyka (ETAP 1) — bolidy jadą po torze z prędkością
- *     wynikającą z atrybutów kierowcy i krzywizny toru; bez pełnej fizyki.
- *
- * ETAP 2 zastąpi `tickCar` modelem rowerowym w VehiclePhysics.
+ *   PhysicsEngine — model rowerowy, opony, aerodynamika, sterowanie kierowcy.
+ *     Bolidy jeżdżą po całej szerokości toru: linia wyścigowa, indywidualne
+ *     tory kierowców i odchylenie boczne wynikają z sił, nie z przesuwania po torze.
  *
  * Dostęp do aktualnego stanu: `game.state` (read-only snapshot do UI/renderu).
  */
@@ -27,23 +26,10 @@ import type { Driver } from '../drivers/Driver';
 import type { Team } from '../teams/Team';
 import { clamp } from '../utils/MathUtils';
 import type { TrackPoint } from '../tracks/TrackGeometry';
-
-// ── Stałe kinematyki ETAP 1 ───────────────────────────────────────────────────
-
-/** Prędkość bazowa na prostej (m/s) ≈ 290 km/h */
-const BASE_SPEED_STRAIGHT = 80;
-/** Minimalna prędkość w ciasnym zakręcie (m/s) ≈ 72 km/h */
-const MIN_SPEED_CORNER = 20;
-/** Przyspieszenie podłużne (m/s²) — uproszczone */
-const ACCEL = 8;
-/** Hamowanie podłużne (m/s²) */
-const BRAKE = 20;
-/** Zużycie paliwa na metr (kg/m) — uproszczone */
-const FUEL_BURN_PER_METER = 0.00007;
-/** Zużycie opon na metr (1/m) */
-const TIRE_WEAR_PER_METER = 0.000003;
-/** Zanik offsetu z pola startowego (m w bok na metr jazdy). */
-const GRID_MERGE_RATE = 0.1;
+import { TrackFrame } from '../physics/TrackFrame';
+import { PhysicsEngine } from '../physics/PhysicsEngine';
+import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
+import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 
 export class Game {
   readonly bus: EventBus<GameEvents>;
@@ -54,6 +40,8 @@ export class Game {
   private track: Track;
   private driverMap: Map<string, Driver>;
   private teamMap: Map<string, Team>;
+  private frame: TrackFrame;
+  private physics: PhysicsEngine;
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -65,6 +53,8 @@ export class Game {
 
     this.driverMap = new Map(drivers.map((d) => [d.id, d]));
     this.teamMap = new Map(teams.map((t) => [t.id, t]));
+    this.frame = new TrackFrame(track.geometry);
+    this.physics = new PhysicsEngine(this.frame);
 
     this._state = makeRaceState(track.id, track.geometry.length, track.laps);
 
@@ -126,6 +116,7 @@ export class Game {
     for (const driver of this.driverMap.values()) {
       this._state.cars.set(driver.id, makeCarState(driver.id));
     }
+    this.physics = new PhysicsEngine(this.frame);
     this.positionCarsOnGrid();
     this.bus.emit('raceRestarted', {});
     this.start();
@@ -149,6 +140,8 @@ export class Game {
     let i = 0;
 
     for (const car of this._state.cars.values()) {
+      const driver = this.driverMap.get(car.driverId);
+      const team = this.getTeamByDriver(car.driverId);
       const row = Math.floor(i / 2);
       const side = i % 2 === 0 ? -1 : 1;
       const distBack = -(row + 1) * gridSpacing;
@@ -166,6 +159,13 @@ export class Game {
       car.lapsCompleted = -1;
       car.totalDistance = targetDist - length;
       car.heading = sample.tangent.angle;
+
+      // Fizyka: bolid startuje z postoju; linia jazdy i profil zależą od kierowcy i zespołu.
+      this.physics.attach(car, {
+        spec: team?.car ?? DEFAULT_CAR_SPEC,
+        factors: driverFactors(driver),
+        laneBias: laneBiasFor(i),
+      });
       i++;
     }
 
@@ -196,75 +196,27 @@ export class Game {
   }
 
   /**
-   * Uproszczona kinematyka ETAP 1.
-   *
-   * Prędkość docelowa wynika z krzywizny toru i atrybutów kierowcy.
-   * Prędkość dąży do targetSpeed z przyspieszeniem / hamowaniem.
-   * Bolid przesuwa się wzdłuż środka toru (bez odchyleń bocznych).
-   *
-   * ETAP 2 zastąpi tę metodę modelem rowerowym.
+   * Jeden krok fizyki bolidu (ETAP 2): sterowanie → dynamika → rzut na tor.
+   * Linia jazdy, prędkość i odchylenie boczne wynikają z sił opon i aerodynamiki.
    */
   private tickCar(car: CarState, dt: number, simTime: number): void {
-    const { points, length } = this.track.geometry;
-    const driver = this.driverMap.get(car.driverId);
-
-    // Prędkość docelowa — krzywizna + atrybuty kierowcy
-    const sample = sampleAtDistance(points, car.trackDistance);
-    const pace = driver ? driver.attributes.pace / 100 : 0.5;
-    const cornering = driver ? driver.attributes.cornering / 100 : 0.5;
-
-    // Prędkość w zakręcie: im wyższa krzywizna, tym niższa;
-    // cornering i pace skalują poziom docelowy.
-    const curvatureFactor = clamp(1 - sample.curvature * 180, 0, 1);
-    const driverFactor = 0.85 + pace * 0.1 + cornering * 0.05;
-    const targetSpeed =
-      MIN_SPEED_CORNER + (BASE_SPEED_STRAIGHT - MIN_SPEED_CORNER) * curvatureFactor * driverFactor;
-
-    car.targetSpeed = targetSpeed;
-
-    // Dążenie do targetSpeed
-    if (car.speed < targetSpeed) {
-      car.speed = Math.min(car.speed + ACCEL * dt, targetSpeed);
-    } else if (car.speed > targetSpeed) {
-      car.speed = Math.max(car.speed - BRAKE * dt, targetSpeed);
-    }
-
-    // Ruch wzdłuż toru
-    const stepDist = car.speed * dt;
+    const length = this.track.geometry.length;
     car.prevPosition.copy(car.position);
-    car.trackDistance += stepDist;
 
-    // Linia start/meta — wykryj przekroczenie
-    if (car.trackDistance >= length) {
-      car.trackDistance -= length;
-      // Dokładny moment przecięcia linii wewnątrz kroku.
-      const crossTime = car.speed > 0 ? simTime - car.trackDistance / car.speed : simTime;
+    const result = this.physics.step(car, dt);
+    car.trackDistance = result.s;
+
+    // Linia start/meta: moment przecięcia wyznaczamy z odległości za linią.
+    if (result.crossedLine) {
+      const crossTime = simTime - result.s / Math.max(car.speed, 1);
       this.completeLap(car, crossTime);
     }
 
     car.totalDistance = car.lapsCompleted * length + car.trackDistance;
     car.currentLapTime = (car.finishTime ?? simTime) - car.lapStartTime;
 
-    // Nowy próbek po przesunięciu
-    const newSample = sampleAtDistance(points, car.trackDistance);
-    const offset = car.lateralOffset;
-    car.position.set(
-      newSample.position.x + newSample.normal.x * offset,
-      newSample.position.y + newSample.normal.y * offset,
-    );
-    car.lateralOffset =
-      Math.sign(offset) * Math.max(0, Math.abs(offset) - stepDist * GRID_MERGE_RATE);
-    car.heading = newSample.tangent.angle;
-
     // Timing sektorów
-    this.tickSectors(car, stepDist, simTime);
-
-    // Zużycie zasobów
-    car.fuel = Math.max(0, car.fuel - stepDist * FUEL_BURN_PER_METER);
-    car.tireWear = Math.min(1, car.tireWear + stepDist * TIRE_WEAR_PER_METER);
-    // Temperatura opon — dąży do 90°C na prostych, obniża się na wolniejszych odcinkach
-    const tempTarget = 60 + curvatureFactor * 50;
-    car.tireTemp += (tempTarget - car.tireTemp) * dt * 0.5;
+    this.tickSectors(car, result.deltaS, simTime);
   }
 
   private completeLap(car: CarState, crossTime: number): void {
@@ -286,7 +238,10 @@ export class Game {
     const flagOut = [...this._state.cars.values()].some((c) => c.finishTime !== null);
     if (flagOut || car.lapsCompleted >= this._state.totalLaps) {
       car.finishTime = crossTime;
-      car.speed = 0;
+      this.physics.halt(car);
+    } else {
+      // Nowe okrążenie: profil prędkości zależy od aktualnej masy i stanu opon.
+      this.physics.refreshProfile(car);
     }
   }
 
@@ -368,4 +323,33 @@ function sampleAtDistance(points: TrackPoint[], targetDist: number): TrackPoint 
     else hi = mid;
   }
   return points[lo] ?? points[0];
+}
+
+// ── Ustawienia kierowców ──────────────────────────────────────────────────────
+
+/**
+ * Część przyczepności, jaką kierowca wykorzystuje w zakręcie (0.6–0.7 μ).
+ * Zapas jest konieczny przy uproszczonym modelu opony i sterowaniu — bez niego
+ * bolidy przy granicy przyczepności tracą panowanie (patrz RAPORT_ETAP2.md).
+ */
+const CORNER_MARGIN_BASE = 0.6;
+const CORNER_MARGIN_SKILL = 0.1;
+
+/** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */
+function driverFactors(driver: Driver | undefined): ProfileDriverFactors {
+  const braking = clamp((driver?.attributes.braking ?? 50) / 100, 0, 1);
+  const cornering = clamp((driver?.attributes.cornering ?? 50) / 100, 0, 1);
+  return {
+    corner: CORNER_MARGIN_BASE + CORNER_MARGIN_SKILL * cornering,
+    braking: 0.9 + 0.1 * braking,
+  };
+}
+
+/**
+ * Indywidualne przesunięcie linii kierowcy (m), deterministyczne z pozycji w gridzie.
+ * Rozkłada bolidy po szerokości toru zamiast jechać jeden za drugim.
+ */
+function laneBiasFor(gridIndex: number): number {
+  const spread = (gridIndex * 0.618034) % 1;
+  return (spread * 2 - 1) * 1.5;
 }

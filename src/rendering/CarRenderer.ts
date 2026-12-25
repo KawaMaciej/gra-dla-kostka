@@ -24,6 +24,8 @@ export interface CarRenderData {
   position: Vector2;
   /** Poprzednia pozycja — do interpolacji (alpha ∈ 0..1). */
   prevPosition?: Vector2;
+  /** Kierunek jazdy bolidu (rad) — rysowany jako krótka kreska. */
+  heading?: number;
   selected?: boolean;
 }
 
@@ -92,6 +94,17 @@ export class CarRenderer {
     ctx.lineWidth   = car.selected ? 2.5 : 1;
     ctx.strokeStyle = car.selected ? '#ffffff' : 'rgba(0,0,0,0.6)';
     ctx.stroke();
+
+    // Kierunek jazdy — pokazuje, jak bolid stoi względem toru (przesunięcie boczne).
+    if (car.heading !== undefined) {
+      const len = r + 5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(car.heading) * len, y + Math.sin(car.heading) * len);
+      ctx.lineWidth   = 2;
+      ctx.strokeStyle = car.selected ? '#ffffff' : 'rgba(255,255,255,0.75)';
+      ctx.stroke();
+    }
 
     // Numer kierowcy
     ctx.fillStyle    = '#ffffff';

@@ -9,6 +9,8 @@ export interface DriverPanelData {
   driver: Driver;
   team: Team;
   speed: number;    // km/h
+  lateralOffset: number; // m od osi toru; dodatnie = w lewo
+  lateralG: number;      // przyspieszenie boczne (g)
   tireTemp: number; // °C
   tireWear: number; // 0–100 %
   fuel: number;     // kg
@@ -30,6 +32,8 @@ export class DriverPanel {
 
   // Pola statystyk
   private elRank!:     HTMLElement;
+  private elLateral!:  HTMLElement;
+  private elLateralG!: HTMLElement;
   private elLap!:      HTMLElement;
   private elSpeed!:    HTMLElement;
   private elLapTime!:  HTMLElement;
@@ -83,6 +87,11 @@ export class DriverPanel {
     const speedBlock = this.makeStatBlock('PRĘDKOŚĆ');
     this.elSpeed = speedBlock.val;
 
+    const lateralBlock = this.makeStatBlock('POZYCJA BOCZNA');
+    this.elLateral = lateralBlock.val;
+    const latGBlock = this.makeStatBlock('PRZYSP. BOCZNE');
+    this.elLateralG = latGBlock.val;
+
     const ltBlock   = this.makeStatBlock('CZAS OKRĄŻENIA');
     const bestBlock = this.makeStatBlock('BEST LAP');
     this.elLapTime = ltBlock.val;
@@ -109,6 +118,8 @@ export class DriverPanel {
     stats.append(
       row1,
       speedBlock.wrap,
+      lateralBlock.wrap,
+      latGBlock.wrap,
       ltBlock.wrap,
       bestBlock.wrap,
       tireBlock.wrap,
@@ -159,6 +170,14 @@ export class DriverPanel {
     // Prędkość
     this.elSpeed.innerHTML =
       `${data.speed.toFixed(0)}<span class="stat-unit">km/h</span>`;
+
+    // Pozycja boczna: dodatnie odchylenie = w lewo od kierunku jazdy.
+    const offset = data.lateralOffset;
+    const side = Math.abs(offset) < 0.05 ? 'środek' : offset > 0 ? 'lewo' : 'prawo';
+    this.elLateral.innerHTML =
+      `${Math.abs(offset).toFixed(1)}<span class="stat-unit">m ${side}</span>`;
+    this.elLateralG.innerHTML =
+      `${data.lateralG.toFixed(2)}<span class="stat-unit">g</span>`;
 
     // Czas okrążenia
     this.elLapTime.textContent = formatTime(data.lapTime);
