@@ -27,6 +27,7 @@ import { TEAMS } from './data/teams';
 import { Game } from './core/Game';
 import { formatClock } from './utils/MathUtils';
 import type { Track } from './tracks/Track';
+import type { CarState, RaceRecords } from './core/GameState';
 
 export class App {
   private layout: AppLayout;
@@ -184,6 +185,10 @@ export class App {
         lap:      Math.min(Math.max(selCar.lapsCompleted + 1, 1), state.totalLaps),
         lapTime:  selCar.currentLapTime,
         bestLap:  selCar.bestLapTime === Infinity ? null : selCar.bestLapTime,
+        sectors:  selCar.sectorTimes.map((time, i) => ({
+          time: selCar.lapsCompleted >= 0 && time > 0 ? time : null,
+          best: sectorBest(selCar, state.records, i),
+        })),
         rank:     selCar.position_rank,
       };
       this.driverPanel.update(panelData);
@@ -234,4 +239,13 @@ export class App {
     const hit = this.carRenderer.hitTest(cars, cssSx, cssSy);
     this.game.selectDriver(hit);
   }
+}
+
+/** Kolor sektora w panelu: rekord wyścigu (fiolet), najlepszy osobisty (zieleń) lub brak. */
+function sectorBest(car: CarState, records: RaceRecords, i: number): 'race' | 'personal' | null {
+  const t = car.sectorTimes[i];
+  if (!(t > 0)) return null;
+  if (records.fastestSectors[i]?.time === t) return 'race';
+  if (car.bestSectorTimes[i] === t) return 'personal';
+  return null;
 }

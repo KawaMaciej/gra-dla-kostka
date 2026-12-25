@@ -68,9 +68,9 @@ export interface GameEvents extends EventMap {
   /** Restart wyścigu. */
   raceRestarted: Record<string, never>;
   /** Kierowca przekroczył linię start/meta. */
-  lapCompleted: { driverId: string; lap: number; lapTime: number };
+  lapCompleted: { driverId: string; lap: number; lapTime: number; personalBest: boolean; raceBest: boolean };
   /** Kierowca przekroczył punkt sektora. */
-  sectorCompleted: { driverId: string; sector: number; sectorTime: number };
+  sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
   /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };
 }

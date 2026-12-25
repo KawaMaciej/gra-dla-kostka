@@ -5,6 +5,12 @@
 import type { Driver } from '../drivers/Driver';
 import type { Team } from '../teams/Team';
 
+/** Czas sektora do wyświetlenia: `best` koloruje fioletem (rekord wyścigu) lub zielenią (najlepszy osobisty). */
+export interface SectorPanelData {
+  time: number | null;
+  best: 'race' | 'personal' | null;
+}
+
 export interface DriverPanelData {
   driver: Driver;
   team: Team;
@@ -18,6 +24,8 @@ export interface DriverPanelData {
   lap: number;
   lapTime: number;  // s
   bestLap: number | null; // s
+  /** Czasy sektorów ostatnio ukończonego okrążenia (ETAP 3). */
+  sectors: SectorPanelData[];
   rank: number;
 }
 
@@ -38,6 +46,7 @@ export class DriverPanel {
   private elSpeed!:    HTMLElement;
   private elLapTime!:  HTMLElement;
   private elBestLap!:  HTMLElement;
+  private elSectors!:  HTMLElement;
 
   // Pola z paskami
   private elTireTempVal!: HTMLElement;
@@ -97,6 +106,9 @@ export class DriverPanel {
     this.elLapTime = ltBlock.val;
     this.elBestLap = bestBlock.val;
 
+    const sectorBlock = this.makeStatBlock('SEKTORY');
+    this.elSectors = sectorBlock.val;
+
     const tireBlock = this.makeStatBlock('TEMP. OPON');
     this.elTireTempVal = tireBlock.val;
 
@@ -122,6 +134,7 @@ export class DriverPanel {
       latGBlock.wrap,
       ltBlock.wrap,
       bestBlock.wrap,
+      sectorBlock.wrap,
       tireBlock.wrap,
       wearBlock.wrap,
       fuelBlock.wrap,
@@ -182,6 +195,15 @@ export class DriverPanel {
     // Czas okrążenia
     this.elLapTime.textContent = formatTime(data.lapTime);
     this.elBestLap.textContent = data.bestLap !== null ? formatTime(data.bestLap) : '—';
+
+    // Sektory: fiolet = rekord wyścigu, zieleń = najlepszy czas osobisty
+    this.elSectors.innerHTML = data.sectors
+      .map((s, i) => {
+        const color = s.best === 'race' ? '#b15cff' : s.best === 'personal' ? '#00e676' : '#e0e0e0';
+        const text = s.time !== null && s.time > 0 ? s.time.toFixed(3) : '—';
+        return `<span style="color:${color}">S${i + 1} ${text}</span>`;
+      })
+      .join(' &nbsp; ');
 
     // Temperatura opon
     const tempColor = data.tireTemp < 70 ? '#8ecae6' : data.tireTemp > 100 ? '#ff6b35' : '#00e676';

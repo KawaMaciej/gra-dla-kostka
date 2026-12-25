@@ -1,5 +1,5 @@
 /**
- * Game — orkiestrator wyścigu (ETAP 2).
+ * Game — orkiestrator wyścigu (ETAP 2–3).
  *
  * Łączy:
  *   SimulationClock + GameLoop → stały timestep 120 Hz
@@ -8,6 +8,8 @@
  *   PhysicsEngine — model rowerowy, opony, aerodynamika, sterowanie kierowcy.
  *     Bolidy jeżdżą po całej szerokości toru: linia wyścigowa, indywidualne
  *     tory kierowców i odchylenie boczne wynikają z sił, nie z przesuwania po torze.
+ *   Timing (src/race) — okrążenia, sektory, rekordy.
+ *   Classification (src/race) — pozycje z rzeczywistego dystansu.
  *
  * Dostęp do aktualnego stanu: `game.state` (read-only snapshot do UI/renderu).
  */
@@ -30,6 +32,9 @@ import { TrackFrame } from '../physics/TrackFrame';
 import { PhysicsEngine } from '../physics/PhysicsEngine';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
+import { Timing } from '../race/Timing';
+import type { TimingEvent } from '../race/Timing';
+import { assignPositions } from '../race/Classification';
 
 export class Game {
   readonly bus: EventBus<GameEvents>;
@@ -42,6 +47,7 @@ export class Game {
   private teamMap: Map<string, Team>;
   private frame: TrackFrame;
   private physics: PhysicsEngine;
+  private timing: Timing;
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -56,11 +62,12 @@ export class Game {
     this.frame = new TrackFrame(track.geometry);
     this.physics = new PhysicsEngine(this.frame);
 
-    this._state = makeRaceState(track.id, track.geometry.length, track.laps);
+    this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
+    this.timing = new Timing(this._state.records, this.sectorCount);
 
     // Inicjalizacja stanów bolidów
     for (const driver of drivers) {
-      const car = makeCarState(driver.id);
+      const car = makeCarState(driver.id, this.sectorCount);
       this._state.cars.set(driver.id, car);
     }
 
@@ -76,6 +83,11 @@ export class Game {
   }
 
   // ── Publiczne API ─────────────────────────────────────────────────────────
+
+  /** Liczba sektorów toru (z geometrii). */
+  private get sectorCount(): number {
+    return this.track.geometry.sectors.length;
+  }
 
   get state(): Readonly<RaceState> {
     return this._state;
@@ -112,9 +124,10 @@ export class Game {
   restart(): void {
     this.loop.stop();
     this.clock.reset();
-    this._state = makeRaceState(this.track.id, this.track.geometry.length, this.track.laps);
+    this._state = makeRaceState(this.track.id, this.track.geometry.length, this.track.laps, this.sectorCount);
+    this.timing = new Timing(this._state.records, this.sectorCount);
     for (const driver of this.driverMap.values()) {
-      this._state.cars.set(driver.id, makeCarState(driver.id));
+      this._state.cars.set(driver.id, makeCarState(driver.id, this.sectorCount));
     }
     this.physics = new PhysicsEngine(this.frame);
     this.positionCarsOnGrid();
@@ -206,34 +219,64 @@ export class Game {
     const result = this.physics.step(car, dt);
     car.trackDistance = result.s;
 
-    // Linia start/meta: moment przecięcia wyznaczamy z odległości za linią.
     if (result.crossedLine) {
-      const crossTime = simTime - result.s / Math.max(car.speed, 1);
-      this.completeLap(car, crossTime);
+      // Linia start/meta: moment przecięcia wyznaczamy z odległości za linią.
+      const crossTime = this.timeAtDistance(simTime, result.s, car.speed);
+      const events = this.timing.crossLine(car, crossTime);
+      this.publish(events);
+      if (events.some((e) => e.type === 'lapCompleted')) this.afterLapCounted(car, crossTime);
+    } else {
+      this.tickSectors(car, result.s, result.deltaS, simTime);
     }
 
     car.totalDistance = car.lapsCompleted * length + car.trackDistance;
-    car.currentLapTime = (car.finishTime ?? simTime) - car.lapStartTime;
-
-    // Timing sektorów
-    this.tickSectors(car, result.deltaS, simTime);
+    // Przed przecięciem linii startu czas okrążenia jeszcze nie biegnie.
+    car.currentLapTime = car.lapsCompleted < 0 ? 0 : (car.finishTime ?? simTime) - car.lapStartTime;
   }
 
-  private completeLap(car: CarState, crossTime: number): void {
-    // Dojazd z pola startowego do linii nie jest okrążeniem.
-    if (car.lapsCompleted < 0) {
-      car.lapsCompleted = 0;
-      car.currentSector = 0;
-      return;
+  /** Wejście w sektor następuje, gdy dystans przekracza granicę `startDistance` sektora. */
+  private tickSectors(car: CarState, s: number, deltaS: number, simTime: number): void {
+    if (car.lapsCompleted < 0) return;
+    const sectors = this.track.geometry.sectors;
+    const next = car.currentSector + 1;
+    if (next >= sectors.length) return;
+
+    const boundary = sectors[next].startDistance;
+    if (s - deltaS < boundary && s >= boundary) {
+      const time = this.timeAtDistance(simTime, s - boundary, car.speed);
+      this.publish(this.timing.enterSector(car, next, time));
     }
+  }
 
-    const lapTime = crossTime - car.lapStartTime;
-    this.completeSector(car, crossTime, 0);
-    car.lapsCompleted++;
-    car.bestLapTime = Math.min(car.bestLapTime, lapTime);
-    car.lapStartTime = crossTime;
-    this.bus.emit('lapCompleted', { driverId: car.driverId, lap: car.lapsCompleted, lapTime });
+  /** Czas symulacji, w którym bolid był `distanceAhead` metrów przed bieżącym położeniem. */
+  private timeAtDistance(simTime: number, distanceAhead: number, speed: number): number {
+    return simTime - distanceAhead / Math.max(speed, 1);
+  }
 
+  private publish(events: TimingEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'sectorCompleted') {
+        this.bus.emit('sectorCompleted', {
+          driverId: e.driverId,
+          sector: e.sector,
+          sectorTime: e.sectorTime,
+          personalBest: e.personalBest,
+          raceBest: e.raceBest,
+        });
+      } else {
+        this.bus.emit('lapCompleted', {
+          driverId: e.driverId,
+          lap: e.lap,
+          lapTime: e.lapTime,
+          personalBest: e.personalBest,
+          raceBest: e.raceBest,
+        });
+      }
+    }
+  }
+
+  /** Po zaliczeniu okrążenia: meta albo profil prędkości na następne okrążenie. */
+  private afterLapCounted(car: CarState, crossTime: number): void {
     // Meta: po dojeździe zwycięzcy każdy kończy na swoim następnym przejeździe.
     const flagOut = [...this._state.cars.values()].some((c) => c.finishTime !== null);
     if (flagOut || car.lapsCompleted >= this._state.totalLaps) {
@@ -245,42 +288,10 @@ export class Game {
     }
   }
 
-  private completeSector(car: CarState, time: number, nextSector: number): void {
-    const sectorTime = time - car.sectorStartTime;
-    this.bus.emit('sectorCompleted', {
-      driverId: car.driverId,
-      sector: car.currentSector,
-      sectorTime,
-    });
-    car.sectorTimes[car.currentSector] = sectorTime;
-    car.currentSector = nextSector;
-    car.sectorStartTime = time;
-  }
-
-  private tickSectors(car: CarState, stepDist: number, simTime: number): void {
-    const sectors = this.track.geometry.sectors;
-    const nextSector = car.currentSector + 1;
-    // Ostatni sektor zamyka linia mety (completeLap).
-    if (car.lapsCompleted < 0 || nextSector >= sectors.length) return;
-
-    const boundary = sectors[nextSector].startDistance;
-    if (car.trackDistance >= boundary && car.trackDistance - stepDist < boundary) {
-      this.completeSector(car, simTime, nextSector);
-    }
-  }
-
   // ── Klasyfikacja ──────────────────────────────────────────────────────────
 
   private updateRanks(): void {
-    const cars = Array.from(this._state.cars.values());
-    // Na mecie: więcej okrążeń, potem wcześniejszy czas. W trakcie: dystans.
-    cars.sort((a, b) => {
-      if (a.finishTime !== null && b.finishTime !== null) {
-        return b.lapsCompleted - a.lapsCompleted || a.finishTime - b.finishTime;
-      }
-      return b.totalDistance - a.totalDistance;
-    });
-    cars.forEach((car, i) => { car.position_rank = i + 1; });
+    const cars = assignPositions(this._state.cars.values());
 
     // Okrążenie lidera
     const leader = cars[0];

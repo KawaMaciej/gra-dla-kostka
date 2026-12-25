@@ -67,7 +67,7 @@ src/
     DriverPanel.ts      # prędkość, opony, paliwo, tech
     ControlsPanel.ts    # pauza/wznów/1x2x4x8x/restart
   physics/              # ✅ ETAP 2 — model rowerowy, opony, aero, sterowanie, linia
-  race/                 # ❌ NIE ISTNIEJE — ETAP 3
+  race/                 # ✅ ETAP 3 — Timing (okrążenia, sektory, rekordy), Classification (z dystansu)
   utils/
     Vector2.ts          # lekka klasa fluent
     MathUtils.ts        # clamp/lerp/seededRandom/formatClock...
@@ -185,7 +185,7 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
 | `src/drivers/`, `src/teams/` | typy + spec | ✅ |
 | `src/utils/*.ts` | Vector2, MathUtils, Units | ✅ |
 | `src/physics/` | fizyka: VehicleDynamics, TireModel, Aerodynamics, SpeedProfile, DriverController, TrackFrame, PhysicsEngine | ✅ ETAP 2 |
-| `src/race/` | wyścig | ❌ ETAP 3 |
+| `src/race/` | Timing.ts (linia, sektory, rekordy), Classification.ts (pozycje) | ✅ ETAP 3 |
 
 ---
 
@@ -196,8 +196,8 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
 - **ETAP 2** (✅ zrobione, sesja 6): `physics/` — model rowerowy, opony,
   aerodynamika, profil prędkości i hamowanie, jazda po szerokości toru.
   Brak: CollisionSystem (ETAP 4), pełna skrzynia biegów.
-- **ETAP 3**: `race/` — 20 bolidów, klasyfikacja z dystansu, okrążenia,
-  timing sektorów.
+- **ETAP 3** (✅ zrobione, sesja 7): `race/` — klasyfikacja z dystansu, okrążenia,
+  sektory, najlepsze czasy osobiste i rekordy wyścigu. Brak: wyświetlania sektorów w UI.
 - **ETAP 4**: `drivers/DriverAI.ts` — wybór linii, punkt hamowania,
   wyprzedzanie/obrona, kolizje.
 - **ETAP 5**: opony (SOFT/MED/HARD), temperatura, paliwo, uszkodzenia, pit stop.
@@ -314,3 +314,26 @@ Zrobione:
 Znane ograniczenia (do ETAP 4/5): brak kolizji między bolidami (nakładają się),
 brak wyprzedzania, jedna przekładnia o stałym przełożeniu, opony jako jedna para osi,
 kierowca wykorzystuje 60–70 % przyczepności w zakręcie (zapas na uproszczony model opony).
+
+---
+## 13. SESJA 7 (25.12.2026) — ETAP 3 (wyścig) ZAMKNIĘTY
+
+Szczegóły: `RAPORT_ETAP3.md`. Testy: `npm test` (41 testów), `npm run test:e2e`.
+
+Zrobione:
+- `src/race/Timing.ts`: przecięcie linii start/meta (pierwsze przecięcie z pola
+  startowego rozpoczyna okrążenie 1 i nie jest okrążeniem), wejście w sektor,
+  czasy osobiste i rekordy wyścigu (`RaceRecords`: najszybsze okrążenie i sektory).
+- `src/race/Classification.ts`: meta (liczba okrążeń, czas mety) > jazda (dystans) >
+  wycofani. Pozycje wyłącznie z dystansu.
+- `Game` jest orkiestratorem: publikuje zdarzenia z `Timing`, nie liczy już timingu sam.
+- Naprawione błędy timingu ETAP 1/2: czas okrążenia 1 zawierał dojazd z pola
+  startowego; granice sektorów liczone z czasu ticku zamiast z momentu przecięcia;
+  `currentLapTime` biegł przed startem.
+- `CarState.bestSectorTimes`, `RaceState.records`; zdarzenia `lapCompleted` i
+  `sectorCompleted` mają pola `personalBest` i `raceBest`.
+
+Panel kierowcy: blok SEKTORY (fiolet = rekord wyścigu, zieleń = najlepszy osobisty).
+Znane ograniczenia:
+brak luk czasowych między bolidami; brak kolizji i wyprzedzania (ETAP 4).
+

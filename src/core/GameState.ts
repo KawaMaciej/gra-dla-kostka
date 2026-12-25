@@ -6,6 +6,7 @@
  *
  * ETAP 2: CarState zawiera stan dynamiki (model rowerowy) — prędkości, kąt
  * ustawienia, sterowanie i odchylenie od osi toru liczone przez fizykę.
+ * ETAP 3: timing (okrążenia, sektory, rekordy) i klasyfikacja.
  */
 
 import { Vector2 } from '../utils/Vector2';
@@ -63,8 +64,10 @@ export interface CarState {
   currentLapTime: number;
   /** Najlepszy czas okrążenia (s). */
   bestLapTime: number;
-  /** Czasy sektorów bieżącego okrążenia [s1, s2, s3]. */
+  /** Czasy sektorów bieżącego (ostatnio ukończonego) okrążenia [s1, s2, s3]. */
   sectorTimes: number[];
+  /** Najlepsze czasy tego kierowcy w każdym sektorze (Infinity = jeszcze brak). */
+  bestSectorTimes: number[];
   /** Czas wejścia w bieżący sektor (czas symulacji, s). */
   sectorStartTime: number;
   /** Indeks bieżącego sektora (0, 1, 2). */
@@ -90,6 +93,18 @@ export interface CarState {
   inPit: boolean;
 }
 
+/** Rekord czasu wraz z kierowcą, który go osiągnął. */
+export interface TimingRecord {
+  driverId: string;
+  time: number;
+}
+
+/** Rekordy wyścigu (fioletowe czasy). Sektory indeksowane jak `sectorTimes`. */
+export interface RaceRecords {
+  fastestLap: TimingRecord | null;
+  fastestSectors: (TimingRecord | null)[];
+}
+
 // ── Stan całego wyścigu ───────────────────────────────────────────────────────
 
 export interface RaceState {
@@ -108,13 +123,15 @@ export interface RaceState {
   trackLength: number;
   /** Stany bolidów — jeden per kierowca. */
   cars: Map<string, CarState>;
+  /** Rekordy wyścigu: najszybsze okrążenie i najszybsze sektory (wszyscy kierowcy). */
+  records: RaceRecords;
   /** Id wybranego kierowcy. */
   selectedDriverId: string | null;
 }
 
 // ── Fabryki ───────────────────────────────────────────────────────────────────
 
-export function makeCarState(driverId: string): CarState {
+export function makeCarState(driverId: string, sectorCount = 3): CarState {
   return {
     driverId,
     trackDistance: 0,
@@ -133,7 +150,8 @@ export function makeCarState(driverId: string): CarState {
     lapStartTime: 0,
     currentLapTime: 0,
     bestLapTime: Infinity,
-    sectorTimes: [0, 0, 0],
+    sectorTimes: new Array(sectorCount).fill(0),
+    bestSectorTimes: new Array(sectorCount).fill(Infinity),
     sectorStartTime: 0,
     currentSector: 0,
     tireWear: 0,
@@ -147,7 +165,12 @@ export function makeCarState(driverId: string): CarState {
   };
 }
 
-export function makeRaceState(trackId: string, trackLength: number, totalLaps: number): RaceState {
+export function makeRaceState(
+  trackId: string,
+  trackLength: number,
+  totalLaps: number,
+  sectorCount = 3,
+): RaceState {
   return {
     phase: 'idle',
     currentLap: 1,
@@ -157,6 +180,7 @@ export function makeRaceState(trackId: string, trackLength: number, totalLaps: n
     trackId,
     trackLength,
     cars: new Map(),
+    records: { fastestLap: null, fastestSectors: new Array(sectorCount).fill(null) },
     selectedDriverId: null,
   };
 }
