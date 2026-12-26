@@ -1,4 +1,4 @@
-﻿/**
+/**
  * DriverAI — decyzje wyścigowe kierowcy (ETAP 4).
  *
  * Warstwa NAD sterowaniem z ETAP 2 (DriverController):
@@ -17,9 +17,13 @@ import type { TrackFrame } from './TrackFrame';
 import { clamp } from '../utils/MathUtils';
 import {
   AVOID_MEMORY_S,
+  FOLLOW_GAIN,
+  FOLLOW_GAP_M,
+  FOLLOW_MAX_BRAKE,
   OVERTAKE_LOOKAHEAD_M,
   RACING_LINE_MAX_OFFSET,
   CAR_RADIUS,
+  ALONGSIDE_M,
 } from './constants';
 
 /** Tryb jazdy kierowcy w bieżącym odcinku. */
@@ -118,20 +122,16 @@ export class DriverAI {
       decision.targetId = target.driverId;
       decision.mode = 'overtaking';
 
-      // Prędkość: nie szybciej niż pozwala dystans (prosty model followingu).
-      const closing = Math.max(0, car.speed - target.speed);
-      if (closing > 0.1) {
-        // Dystans 10 m = margines; reszta dystansu pozwala nadwyżce prędkości.
-        decision.speedCap = target.speed + Math.max(0, gap - 10) * 0.15;
-      } else {
-        decision.speedCap = target.speed + 5;
-      }
+      // Prędkość: regulator odstępu. Poniżej bezpiecznego odstępu limit spada
+      // poniżej prędkości celu, więc bolid odstaje i odstęp rośnie (bez tego
+      // bolid za liderem jechał z jego prędkością i stykał się z nim w kółko).
+      decision.speedCap = target.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
 
             // Linia: zmiana toru gdy atrybuty na to pozwalają i jest miejsce.
       const myAttrs = this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES;
       const overtakeSkill = clamp(myAttrs.overtaking / 100, 0, 1);
       const defendSkill = clamp(attrs.defending / 100, 0, 1);
-      const room = this.roomOnSide(car, target);
+      const room = this.roomOnSide(car, cars);
       if (gap < OVERTAKE_LOOKAHEAD_M && room.free > 1.5 && overtakeSkill > 0.35) {
         // Odjeżdżamy na zewnątrz linii celu (większy promień = szybciej).
         decision.laneAdjust = room.side * Math.min(2.5, room.free * 0.8) * (0.6 + 0.4 * overtakeSkill);
@@ -195,17 +195,32 @@ export class DriverAI {
   }
 
   /**
-   * Wolne miejsce na zmianę toru względem celu:
-   *  - side: +1 (w lewo od celu) lub -1 (w prawo),
-   *  - free: ile metrów asfaltu jest po tej stronie (0 = ściana).
+   * Strona do zmiany toru i wolne miejsce na niej:
+   *  - free = min(zapas do krawędzi, odstęp do bolidu stojącego obok po tej stronie) − margines;
+   *  - bolid obok (w zasięgu ±ALONGSIDE_M wzdłuż toru) po danej stronie blokuje ją.
+   * Wcześniej liczono to względem celu, przez co dwa bolidy obok siebie
+   * wybierały przeciwne strony i zderzały się bokiem (ETAP 4).
    */
-  private roomOnSide(car: CarState, target: CarState): { side: number; free: number } {
+  private roomOnSide(car: CarState, cars: CarState[]): { side: number; free: number } {
+    const L = this.frame.length;
     const halfWidth = this.frame.width[this.frame.indexAt(car.trackDistance)] / 2;
-    // Strona z większym zapasem do krawędzi toru.
-    const roomLeft = halfWidth - car.lateralOffset;
-    const roomRight = halfWidth + car.lateralOffset;
-    const side = roomLeft >= roomRight ? 1 : -1;
-    const free = Math.max(roomLeft, roomRight) - Math.abs(target.lateralOffset) - 2 * CAR_RADIUS;
-    return { side, free };
+    let best = { side: 1, free: -Infinity };
+
+    for (const side of [1, -1]) {
+      const edge = side > 0 ? halfWidth - car.lateralOffset : halfWidth + car.lateralOffset;
+      let clearance = Infinity;
+      for (const other of cars) {
+        if (other.driverId === car.driverId || other.retired || other.finishTime !== null) continue;
+        let ds = other.trackDistance - car.trackDistance;
+        if (ds < -L / 2) ds += L;
+        else if (ds > L / 2) ds -= L;
+        if (Math.abs(ds) > ALONGSIDE_M) continue;
+        const dLat = (other.lateralOffset - car.lateralOffset) * side;
+        if (dLat > 0) clearance = Math.min(clearance, dLat - 2 * CAR_RADIUS);
+      }
+      const free = Math.min(edge - CAR_RADIUS, clearance);
+      if (free > best.free) best = { side, free };
+    }
+    return best;
   }
 }

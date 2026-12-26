@@ -22,9 +22,11 @@ import {
   stepVehicle,
   type DriverInput,
   type VehicleParams,
+  type VehicleState,
 } from './VehicleDynamics';
 import { gripCoefficient, updateTyreTemperature } from './TireModel';
 import {
+  BARRIER_MARGIN_M,
   FUEL_BURN_PER_METER,
   OFF_TRACK_GRIP_FACTOR,
   PHYSICS_SUBSTEPS,
@@ -164,7 +166,8 @@ export class PhysicsEngine {
     const avgFy = sumFy / PHYSICS_SUBSTEPS;
 
     // Rzut na tor: nowe s, odchylenie boczne, indeks do podpowiedzi.
-    const proj = this.frame.project(v.x, v.y, rt.index);
+    let proj = this.frame.project(v.x, v.y, rt.index);
+    if (this.applyBarrier(v, proj)) proj = this.frame.project(v.x, v.y, proj.index);
     let deltaS = proj.s - rt.s;
     if (deltaS > frameLength / 2) deltaS -= frameLength;
     else if (deltaS < -frameLength / 2) deltaS += frameLength;
@@ -191,6 +194,39 @@ export class PhysicsEngine {
     car.tireTemp = updateTyreTemperature(car.tireTemp, avgFx, avgFy, car.speed, dt);
 
     return { s: proj.s, deltaS, crossedLine };
+  }
+
+  /**
+   * Krawędź toru jako bandа (uproszczenie ETAP 4): bolid nie wyjeżdża poza
+   * połowę szerokości toru minus BARRIER_MARGIN_M. Pakiet bolidów przy krawędzi
+   * wypychał wcześniej bolidy poza asfalt na stałe; teraz odbijają się od bandy.
+   * Zwraca true, gdy położenie zostało skorygowane.
+   */
+  private applyBarrier(v: VehicleState, proj: { d: number; heading: number; index: number }): boolean {
+    const limit = this.frame.width[proj.index] / 2 - BARRIER_MARGIN_M;
+    if (Math.abs(proj.d) <= limit) return false;
+
+    const side = Math.sign(proj.d);
+    const over = proj.d - side * limit;            // o ile za daleko (m), znak = strona
+    // Normalna w lewo od kierunku toru (dodatnie d = w lewo).
+    const nx = -Math.sin(proj.heading);
+    const ny = Math.cos(proj.heading);
+    v.x -= nx * over;
+    v.y -= ny * over;
+
+    // Składowa prędkości świata na zewnątrz zeruje się (odbicie bez utraty kierunku wzdłuż toru).
+    const cos = Math.cos(v.psi);
+    const sin = Math.sin(v.psi);
+    const wx = v.vx * cos - v.vy * sin;
+    const wy = v.vx * sin + v.vy * cos;
+    const outward = (wx * nx + wy * ny) * side;
+    if (outward > 0) {
+      const rx = wx - side * outward * nx;
+      const ry = wy - side * outward * ny;
+      v.vx = rx * cos + ry * sin;
+      v.vy = -rx * sin + ry * cos;
+    }
+    return true;
   }
 
   private requireRuntime(driverId: string): CarPhysics {

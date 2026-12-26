@@ -14,7 +14,7 @@
  * zderzenia: wystarcza, by kontakt był odczuwalny i sprawiedliwy.
  */
 import type { CarState } from '../core/GameState';
-import { CAR_RADIUS, COLLISION_RESTITUTION, COLLISION_FRICTION, COLLISION_PUSH } from './constants';
+import { CAR_RADIUS, COLLISION_RESTITUTION, COLLISION_FRICTION, COLLISION_PUSH, COLLISION_MAX_DV } from './constants';
 
 /** Wynik pojedynczego kontaktu (do zdarzeń / statystyk). */
 export interface ContactResult {
@@ -61,15 +61,19 @@ export function resolveCollisions(cars: CarState[]): ContactResult[] {
 
       // Impuls odpychający (masy są porównywalne, więc liczymy per-kg).
       if (relNormal < 0) {
-        const impulse = -(1 + COLLISION_RESTITUTION) * relNormal * 0.5;
+        // Zmiana prędkości na bolid ograniczona: kontakt ma być odczuwalny, nie katapultować bolidu poza tor.
+        const impulse = Math.min(
+          -(1 + COLLISION_RESTITUTION) * relNormal * 0.5,
+          COLLISION_MAX_DV,
+        );
         applyWorldImpulse(a, -impulse * nx, -impulse * ny);
         applyWorldImpulse(b, impulse * nx, impulse * ny);
       }
 
-      // Tarcie: różnica prędkości stycznej jest tłumiona przez obu kierowców.
-      const tangentSpeedA = -a.vehicle.vy;
-      const tangentSpeedB = -b.vehicle.vy;
-      const tangentDelta = (tangentSpeedB - tangentSpeedA) * COLLISION_FRICTION * 0.5;
+      // Tarcie: różnica bocznych prędkości (w układach bolidów) jest tłumiona — obie
+      // strony zbliżają się do siebie. Znak musi zmniejszać różnicę; odwrócony znak
+      // powodował wykładniczy wzrost vy i wypychanie bolidów poza tor (ETAP 4).
+      const tangentDelta = (b.vehicle.vy - a.vehicle.vy) * COLLISION_FRICTION * 0.5;
       a.vehicle.vy += tangentDelta;
       b.vehicle.vy -= tangentDelta;
 

@@ -52,6 +52,8 @@ export class Game {
   private timing: Timing;
   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
   private ai: DriverAI;
+  /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
+  private activeContacts = new Set<string>();
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -137,6 +139,7 @@ export class Game {
     }
     this.physics = new PhysicsEngine(this.frame);
     this.ai.reset();
+    this.activeContacts = new Set();
     this.positionCarsOnGrid();
     this.bus.emit('raceRestarted', {});
     this.start();
@@ -164,7 +167,9 @@ export class Game {
       const team = this.getTeamByDriver(car.driverId);
       const row = Math.floor(i / 2);
       const side = i % 2 === 0 ? -1 : 1;
-      const distBack = -(row + 1) * gridSpacing;
+      // Prawa strona rzędu cofnięta o 4 m (jak na prawdziwym gridzie) — boki nie stykają się na starcie.
+      const stagger = side > 0 ? 4 : 0;
+      const distBack = -(row + 1) * gridSpacing - stagger;
       const targetDist = ((startLine.distance + distBack) % length + length) % length;
       const sample = sampleAtDistance(points, targetDist);
 
@@ -218,14 +223,20 @@ export class Game {
     }
 
     // ETAP 4: kolizje po ruchu wszystkich bolidów w tym tiku.
+    // Zdarzenie i pamięć unikania tylko na początku kontaktu pary (nie co tik).
     const contacts = resolveCollisions(running);
+    const activeNow = new Set<string>();
     for (const c of contacts) {
+      const key = c.aId < c.bId ? `${c.aId}|${c.bId}` : `${c.bId}|${c.aId}`;
+      activeNow.add(key);
+      if (this.activeContacts.has(key)) continue;
       const a = this._state.cars.get(c.aId)!;
       const b = this._state.cars.get(c.bId)!;
       this.ai.noteContact(c.aId, b.lateralOffset, a.lateralOffset, simTime);
       this.ai.noteContact(c.bId, a.lateralOffset, b.lateralOffset, simTime);
       this.bus.emit('carContact', { aId: c.aId, bId: c.bId, closingSpeed: c.closingSpeed });
     }
+    this.activeContacts = activeNow;
 
         this.updateRanks();
     const anyRunning = [...this._state.cars.values()].some((c) => !c.retired && c.finishTime === null);
@@ -385,9 +396,13 @@ function driverFactors(driver: Driver | undefined): ProfileDriverFactors {
 
 /**
  * Indywidualne przesunięcie linii kierowcy (m), deterministyczne z pozycji w gridzie.
- * Rozkłada bolidy po szerokości toru zamiast jechać jeden za drugim.
+ * Bolid z lewej strony rzędu (side −1) jedzie w lewo od osi, z prawej — w prawo.
+ * Dzięki temu cele dwóch bolidów z jednego rzędu nie krzyżują się (ETAP 4: kontakty
+ * na starcie wynikały z krzyżujących się linii). Odległość 1,6–2,5 m od osi daje
+ * rozstaw ≥ 3,2 m (2·CAR_RADIUS) między bolidami z przeciwnych stron.
  */
 function laneBiasFor(gridIndex: number): number {
+  const side = gridIndex % 2 === 0 ? -1 : 1;
   const spread = (gridIndex * 0.618034) % 1;
-  return (spread * 2 - 1) * 1.5;
+  return side * (1.6 + 0.9 * spread);
 }

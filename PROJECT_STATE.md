@@ -198,8 +198,8 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
   Brak: CollisionSystem (ETAP 4), pełna skrzynia biegów.
 - **ETAP 3** (✅ zrobione, sesja 7): `race/` — klasyfikacja z dystansu, okrążenia,
   sektory, najlepsze czasy osobiste i rekordy wyścigu. Brak: wyświetlania sektorów w UI.
-- **ETAP 4**: `drivers/DriverAI.ts` — wybór linii, punkt hamowania,
-  wyprzedzanie/obrona, kolizje.
+- **ETAP 4** (🟡 w toku, sesja 8): `physics/DriverAI.ts`, `physics/CollisionSystem.ts` —
+  wybór linii, regulator odstępu, wyprzedzanie/obrona, kolizje, banda toru.
 - **ETAP 5**: opony (SOFT/MED/HARD), temperatura, paliwo, uszkodzenia, pit stop.
 - **ETAP 6**: drugi tor w UI, wybór toru, testy, optymalizacja.
 
@@ -336,4 +336,20 @@ Zrobione:
 Panel kierowcy: blok SEKTORY (fiolet = rekord wyścigu, zieleń = najlepszy osobisty).
 Znane ograniczenia:
 brak luk czasowych między bolidami; brak kolizji i wyprzedzania (ETAP 4).
+
+---
+## 14. SESJA 8 — ETAP 4 (AI, kolizje) — W TOKU, POPRAWKI STABILNOŚCI
+
+Szczegóły: `RAPORT_ETAP4.md`. Testy: `npm test` (49 testów), `npm run test:e2e`.
+
+Zrobione:
+- Naprawione: krzyżujące się linie na starcie (`laneBiasFor` zależny od strony),
+  regulator odstępu (`FOLLOW_*`), wybór wolnej strony przy wyprzedzaniu (`roomOnSide`
+  z uwzględnieniem bolidów obok), odwrócony znak tarcia w `CollisionSystem`,
+  ograniczenie impulsu (`COLLISION_MAX_DV`), kontakty liczone na początku (nie co tik).
+- Banda toru (`PhysicsEngine.applyBarrier`): bolid nie wyjeżdża poza asfalt. Świadome
+  uproszczenie; wypadnięcie z toru nie jest już możliwe.
+- Pełny wyścig na obu torach kończy się bez NaN, 20/20 na mecie, 0 bolidów poza torem.
+
+Znane ograniczenia: kolizje przybliżone (dyski, bez uszkodzeń), banda zamiast wypadnięcia.
 

@@ -87,6 +87,9 @@ export const COLLISION_RESTITUTION = 0.2;
 /** Tłumienie różnicy prędkości stycznej przy kontakcie (0..1). */
 export const COLLISION_FRICTION = 0.3;
 
+/** Największa zmiana prędkości bolidu w jednym kontakcie (m/s). */
+export const COLLISION_MAX_DV = 3;
+
 /** Maksymalne pozycyjne rozdzielenie bolidów w jednym kroku (m). */
 export const COLLISION_PUSH = 0.5;
 
@@ -98,3 +101,16 @@ export const CONTACT_SPEED_THRESHOLD = 0.5;
 
 /** Jak długo (s) po kontakcie kierowca unika tej samej linii (anty-„zlepanie”). */
 export const AVOID_MEMORY_S = 3;
+
+/** Bezpieczny odstęp za bolidem przed (m) — regulator followingu w DriverAI. */
+export const FOLLOW_GAP_M = 12;
+/** Wzmocnienie regulatora odstępu (m/s na m odchylenia od odstępu). */
+export const FOLLOW_GAIN = 0.5;
+/** Maksymalne odjęcie prędkości względem bolidu przed (m/s). */
+export const FOLLOW_MAX_BRAKE = 25;
+
+/** Odległość wzdłużna (m), w której bolid stojący obok blokuje stronę do zmiany toru. */
+export const ALONGSIDE_M = 8;
+
+/** Odstęp (m) bandy od krawędzi asfaltu — bolid nie przekracza tej linii (ETAP 4). */
+export const BARRIER_MARGIN_M = 0.3;
