@@ -129,6 +129,21 @@ export class TrackRenderer {
     ctx.lineWidth   = Math.max(10 * s, 5);
     ctx.stroke();
 
+    // ── Linia pit lane (ETAP 5): osobny pas obok toru, od wjazdu do wyjścia ──
+    const pit = this.geometry.pitLane;
+    if (pit?.geometry && pit.geometry.points.length > 1) {
+      const pts = pit.geometry.points.filter((p) => p.distance <= pit.exitPitDistance + 1);
+      ctx.beginPath();
+      ctx.moveTo(toX(pts[0].position.x), toY(pts[0].position.y));
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(toX(pts[i].position.x), toY(pts[i].position.y));
+      }
+      ctx.strokeStyle = '#2b3b5c';
+      ctx.lineWidth   = Math.max(7 * s, 4);
+      ctx.lineCap     = 'butt';
+      ctx.stroke();
+    }
+
     // ── Sektory (kolorowe linie) ───────────────────────────────────────────
     for (const sector of sectors) {
       const startIdx = Math.floor((sector.startDistance / this.geometry.length) * points.length);

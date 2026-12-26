@@ -128,12 +128,23 @@ export interface TrackGeometry {
   direction: 1 | -1;
   /** Strefy DRS. */
   drsZones: Array<{ start: number; end: number }>;
-  /** Wjazd/wyjazd do pit lane. */
+  /**
+   * Pit lane (ETAP 5): osobna linia obok toru. `entryDistance`/`exitDistance` to
+   * dystans na osi toru, w którym bolid zjeżdża i wraca. `geometry` to ramka
+   * pit lane (zamknięta pętla z odcinkiem zamykającym daleko od linii) —
+   * fizyka jedzie po niej, gdy bolid jest w pit lane. Brak pit lane w SVG = null.
+   */
   pitLane: {
     entryDistance: number;
     exitDistance: number;
-    /** Punkty linii pit lane. */
+    /** Punkty linii pit lane (świat, m). */
     points: Vector2[];
+    /** Geometria pit lane; null, gdy tor nie ma pit lane. */
+    geometry: TrackGeometry | null;
+    /** Dystans na linii pit lane, na którym kończy się część robocza (wyjście). */
+    exitPitDistance: number;
+    /** Dystans na linii pit lane punktu boksu (środek części roboczej). */
+    boxPitDistance: number;
   };
   /** Metadane parsera. */
   meta: {

@@ -93,11 +93,7 @@ export function buildTrackGeometry(
     bounds,
     direction: options.direction,
     drsZones: [],
-    pitLane: {
-      entryDistance: 0,
-      exitDistance: 0,
-      points: [],
-    },
+    pitLane: buildPitLane(parsed, unitsPerPixel, trackPoints, options),
     meta: {
       source: svg,
       formatVersion: '1.0',
@@ -299,5 +295,70 @@ function computeBounds(points: TrackPoint[]) {
     maxY,
     width: maxX - minX,
     height: maxY - minY,
+  };
+}
+
+/**
+ * Pit lane z osobnej ścieżki `data-role="pit"` (ETAP 5).
+ * Część robocza zaczyna się i kończy na osi toru (punkty z odległością ~0 od osi);
+ * reszta ścieżki to zamknięcie pętli daleko od linii. Wejście/wyjście na osi toru
+ * wyznaczane są jako najbliższe punkty osi.
+ */
+function buildPitLane(
+  parsed: ReturnType<typeof parseSvg>,
+  unitsPerPixel: number,
+  mainPoints: TrackPoint[],
+  options: BuildOptions,
+): TrackGeometry['pitLane'] {
+  const empty: TrackGeometry['pitLane'] = {
+    entryDistance: 0, exitDistance: 0, points: [], geometry: null, exitPitDistance: 0, boxPitDistance: 0,
+  };
+  const pitPath = parsed.paths.find((p) => p.role === 'pit');
+  if (!pitPath) return empty;
+
+  const d = pitPath.d;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" data-units-per-pixel="${unitsPerPixel}"><path data-role="center" d="${d}"/></svg>`;
+  const geometry = buildTrackGeometry(svg, { ...options, sectorCount: 1 });
+  const pit = geometry.points;
+
+  const nearestMain = (x: number, y: number) => {
+    let best = Infinity;
+    let bestS = 0;
+    for (const p of mainPoints) {
+      const dd = Math.hypot(p.position.x - x, p.position.y - y);
+      if (dd < best) { best = dd; bestS = p.distance; }
+    }
+    return { dist: best, s: bestS };
+  };
+
+  // Wjazd i wyjście wskazane w SVG (data-entry / data-exit); najbliższe punkty pit lane.
+  if (!pitPath.entry || !pitPath.exit) return empty;
+  const nearestPit = (pt: { x: number; y: number }) => {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pit.length; i++) {
+      const d = Math.hypot(pit[i].position.x - pt.x, pit[i].position.y - pt.y);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return { idx: best, dist: bestD };
+  };
+  const eIn = nearestPit(pitPath.entry);
+  const xOut = nearestPit(pitPath.exit);
+  const entryIdx = eIn.idx;
+  const exitIdx = xOut.idx;
+  if (exitIdx <= entryIdx || eIn.dist > 1 || xOut.dist > 1) return empty;
+
+  const entry = nearestMain(pit[entryIdx].position.x, pit[entryIdx].position.y);
+  const exit = nearestMain(pit[exitIdx].position.x, pit[exitIdx].position.y);
+  const exitPitDistance = pit[exitIdx].distance;
+  const boxPitDistance = (pit[entryIdx].distance + exitPitDistance) / 2;
+
+  return {
+    entryDistance: entry.s,
+    exitDistance: exit.s,
+    points: pit.map((p) => p.position),
+    geometry,
+    exitPitDistance,
+    boxPitDistance,
   };
 }

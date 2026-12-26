@@ -33,6 +33,8 @@ export interface ControlInput {
   profile: Float64Array;
   /** Indywidualne przesunięcie kierowcy względem linii wyścigowej (m). */
   laneBias: number;
+  /** Dodatkowy limit prędkości (m/s) z decyzji AI lub kolejki pit lane; wpływa na gaz i hamulec. */
+  speedCap?: number;
 }
 
 /** Stała wzmocnienia regulatora prędkości (1/s). */
@@ -111,7 +113,7 @@ export function computeControl(input: ControlInput): ControlCommand {
   const steerCommand = clamp(steerFeedforward + steerFeedback, -MAX_STEER_ANGLE, MAX_STEER_ANGLE);
 
   // ── Prędkość ─────────────────────────────────────────────────────────────
-  const targetSpeed = profile[index];
+  const targetSpeed = Math.min(profile[index], input.speedCap ?? Infinity);
   const drag = dragForce(params.spec, speed);
   const rolling = params.spec.rollingResistance * params.mass * GRAVITY;
   const proportional = SPEED_GAIN * (targetSpeed - speed);

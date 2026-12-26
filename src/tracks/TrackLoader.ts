@@ -19,6 +19,10 @@ export interface RawSvgPath {
   d: string;
   /** Etykieta (role: center, inner, outer, drs, pit). */
   role: string;
+  /** Punkt wjazdu na oś toru (`data-entry="x y"`, tylko pit). */
+  entry: { x: number; y: number } | null;
+  /** Punkt wyjścia z osi toru (`data-exit="x y"`, tylko pit). */
+  exit: { x: number; y: number } | null;
 }
 
 export interface ParsedSvg {
@@ -52,10 +56,18 @@ export function parseSvg(svg: string): ParsedSvg {
   const unitsPerPixel = Number(svgRoot.getAttribute('data-units-per-pixel') ?? '1');
 
   const pathEls = Array.from(svgRoot.querySelectorAll('path'));
+  const pairAttr = (el: Element, name: string): { x: number; y: number } | null => {
+    const raw = el.getAttribute(name);
+    if (!raw) return null;
+    const [x, y] = raw.trim().split(/\s+/).map(Number);
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  };
   const paths: RawSvgPath[] = pathEls.map((el, i) => ({
     id: el.id || `path-${i}`,
     d: el.getAttribute('d') ?? '',
-    role: el.getAttribute('data-role') ?? el.getAttribute('data-role') ?? 'center',
+    role: el.getAttribute('data-role') ?? 'center',
+    entry: pairAttr(el, 'data-entry'),
+    exit: pairAttr(el, 'data-exit'),
   }));
 
   return { paths, viewBox, unitsPerPixel };

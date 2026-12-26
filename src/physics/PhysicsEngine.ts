@@ -26,6 +26,7 @@ import {
 } from './VehicleDynamics';
 import { gripCoefficient, updateTyreTemperature } from './TireModel';
 import { TYRE_COMPOUNDS } from './Tyres';
+import { buildPitProfile, type PitLaneLayout } from '../race/PitStops';
 import {
   BARRIER_MARGIN_M,
   FUEL_BURN_PER_METER,
@@ -39,10 +40,16 @@ interface CarPhysics {
   spec: CarSpecification;
   factors: ProfileDriverFactors;
   laneBias: number;
+  /** Profil prędkości toru głównego (przeliczany po zmianach masy i opon). */
+  mainProfile: Float64Array;
+  /** Aktywna ramka i profil: tor główny albo linia pit lane (ETAP 5). */
+  frame: TrackFrame;
   profile: Float64Array;
-  /** Ostatni indeks punktu toru (podpowiedź dla rzutowania). */
+  /** Układ pit lane, gdy bolid jedzie po pit lane; null na torze. */
+  pit: PitLaneLayout | null;
+  /** Ostatni indeks punktu aktywnej ramki (podpowiedź dla rzutowania). */
   index: number;
-  /** Ostatnie s (m) — do wyliczenia przesunięcia. */
+  /** Ostatnie s (m) na aktywnej ramce — do wyliczenia przesunięcia. */
   s: number;
   /** Czy bolid jest poza asfaltem w poprzednim kroku. */
   offTrack: boolean;
@@ -91,7 +98,10 @@ export class PhysicsEngine {
       spec: options.spec,
       factors: options.factors,
       laneBias: options.laneBias,
+      mainProfile: new Float64Array(this.frame.count),
+      frame: this.frame,
       profile: new Float64Array(this.frame.count),
+      pit: null,
       index: proj.index,
       s: proj.s,
       offTrack: false,
@@ -100,13 +110,65 @@ export class PhysicsEngine {
     this.refreshProfile(car);
   }
 
-  /** Przelicza profil prędkości (np. po zmianie masy lub stanu opon). */
+  /** Czy bolid jest obecnie na linii pit lane (fizyka pit lane, bez bandy i AI). */
+  isInPit(driverId: string): boolean {
+    return this.requireRuntime(driverId).pit !== null;
+  }
+
+  /**
+   * Przełącza bolid z toru głównego na linię pit lane. Pozycja świata się nie zmienia —
+   * bolid nie jest teleportowany. Profil prędkości prowadzi bolid do jego boksu (`boxS`).
+   * Zwraca s (m) na linii pit lane.
+   */
+  enterPit(car: CarState, layout: PitLaneLayout, boxS: number): number {
+    const rt = this.requireRuntime(car.driverId);
+    const v = car.vehicle;
+    const proj = layout.frame.project(v.x, v.y);
+    // Linia pit lane jest zamknięta pętlą: punkt startu może wypaść tuż przed s = 0 (czyli przy końcu pętli).
+    // Zawijamy s do (−L/2, L/2], żeby wjazd z toru zaczynał się od ~0.
+    const L = layout.frame.length;
+    const s = proj.s > L / 2 ? proj.s - L : proj.s;
+    rt.pit = layout;
+    rt.frame = layout.frame;
+    rt.profile = buildPitProfile(layout.frame, boxS);
+    rt.index = proj.index;
+    rt.s = s;
+    rt.offTrack = false;
+    car.inPit = true;
+    return s;
+  }
+
+  /** Po serwisie: profil prędkości prowadzi już do wyjścia z pit lane (bez zatrzymania w boksie). */
+  setPitExitProfile(car: CarState): void {
+    const rt = this.requireRuntime(car.driverId);
+    if (rt.pit) rt.profile = rt.pit.exitProfile;
+  }
+
+  /** Przełącza bolid z linii pit lane z powrotem na tor główny (w miejscu, bez teleportu). */
+  exitPit(car: CarState): void {
+    const rt = this.requireRuntime(car.driverId);
+    if (!rt.pit) return;
+    const v = car.vehicle;
+    const proj = this.frame.project(v.x, v.y);
+    rt.pit = null;
+    rt.frame = this.frame;
+    rt.profile = rt.mainProfile;
+    rt.index = proj.index;
+    rt.s = proj.s;
+    rt.offTrack = Math.abs(proj.d) > this.frame.width[proj.index] / 2;
+    car.inPit = false;
+    car.trackDistance = proj.s;
+    car.lateralOffset = proj.d;
+  }
+
+  /** Przelicza profil prędkości toru głównego (np. po zmianie masy lub stanu opon). */
   refreshProfile(car: CarState): void {
     const rt = this.requireRuntime(car.driverId);
     const params = this.paramsFor(car, rt);
     const spec = this.specFor(car, rt);
     const grip = gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound);
-    rt.profile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
+    rt.mainProfile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
+    if (!rt.pit) rt.profile = rt.mainProfile;
   }
 
   /** Zatrzymuje bolid na miejscu (po mecie). */
@@ -127,7 +189,9 @@ export class PhysicsEngine {
     const rt = this.requireRuntime(car.driverId);
     const v = car.vehicle;
     const params = this.paramsFor(car, rt);
-    const frameLength = this.frame.length;
+    const frame = rt.frame;
+    const frameLength = frame.length;
+    const inPit = rt.pit !== null;
 
     const grip =
       gripCoefficient(this.specFor(car, rt).baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) *
@@ -135,19 +199,17 @@ export class PhysicsEngine {
 
     // ETAP 4: decyzja AI przesuwa linię jazdy kierowcy.
     const decision = options?.decision;
+    // ETAP 4/5: limit prędkości z decyzji AI (following) lub kolejki pit lane wchodzi do sterowania,
+    // więc wpływa na gaz i hamulec (a nie tylko na raportowaną wartość).
     const control = computeControl({
       vehicle: v,
       params,
-      frame: this.frame,
+      frame,
       index: rt.index,
       profile: rt.profile,
-      laneBias: rt.laneBias + (decision?.laneAdjust ?? 0),
+      laneBias: inPit ? 0 : rt.laneBias + (decision?.laneAdjust ?? 0),
+      speedCap: decision && Number.isFinite(decision.speedCap) ? decision.speedCap : undefined,
     });
-
-    // ETAP 4: limit prędkości z decyzji AI (following bolidu przed).
-    if (decision && Number.isFinite(decision.speedCap)) {
-      control.targetSpeed = Math.min(control.targetSpeed, decision.speedCap);
-    }
 
     const input: DriverInput = {
       throttle: control.throttle,
@@ -168,16 +230,20 @@ export class PhysicsEngine {
     const avgFy = sumFy / PHYSICS_SUBSTEPS;
 
     // Rzut na tor: nowe s, odchylenie boczne, indeks do podpowiedzi.
-    let proj = this.frame.project(v.x, v.y, rt.index);
-    if (this.applyBarrier(v, proj)) proj = this.frame.project(v.x, v.y, proj.index);
-    let deltaS = proj.s - rt.s;
+    // Na linii pit lane bandy nie ma (bolid jedzie po własnym pasie).
+    let proj = frame.project(v.x, v.y, rt.index);
+    if (!inPit && this.applyBarrier(v, proj, frame)) proj = frame.project(v.x, v.y, proj.index);
+    // Linia pit lane to pętla: s tuż za startem może wyjść przy końcu pętli — zawijamy do (−L/2, L/2].
+    let sNow = proj.s;
+    if (inPit && sNow > frameLength / 2) sNow -= frameLength;
+    let deltaS = sNow - rt.s;
     if (deltaS > frameLength / 2) deltaS -= frameLength;
     else if (deltaS < -frameLength / 2) deltaS += frameLength;
-    const crossedLine = rt.s + deltaS >= frameLength;
+    const crossedLine = !inPit && rt.s + deltaS >= frameLength;
 
     rt.index = proj.index;
-    rt.s = proj.s;
-    rt.offTrack = Math.abs(proj.d) > this.frame.width[proj.index] / 2;
+    rt.s = sNow;
+    rt.offTrack = !inPit && Math.abs(proj.d) > frame.width[proj.index] / 2;
 
     // Stan bolidu dla UI / rysowania / klasyfikacji.
     car.position.set(v.x, v.y);
@@ -188,6 +254,7 @@ export class PhysicsEngine {
     car.brake = control.brake;
     car.lateralOffset = proj.d;
     car.offTrack = rt.offTrack;
+    car.inPit = inPit;
 
     // Zużycie zasobów — proporcjonalne do przejechanej drogi i obciążenia opon.
     const distance = Math.max(0, deltaS);
@@ -195,7 +262,7 @@ export class PhysicsEngine {
     car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER * TYRE_COMPOUNDS[car.tyreCompound].wearMul);
     car.tireTemp = updateTyreTemperature(car.tireTemp, avgFx, avgFy, car.speed, dt);
 
-    return { s: proj.s, deltaS, crossedLine };
+    return { s: sNow, deltaS, crossedLine };
   }
 
   /**
@@ -204,8 +271,8 @@ export class PhysicsEngine {
    * wypychał wcześniej bolidy poza asfalt na stałe; teraz odbijają się od bandy.
    * Zwraca true, gdy położenie zostało skorygowane.
    */
-  private applyBarrier(v: VehicleState, proj: { d: number; heading: number; index: number }): boolean {
-    const limit = this.frame.width[proj.index] / 2 - BARRIER_MARGIN_M;
+  private applyBarrier(v: VehicleState, proj: { d: number; heading: number; index: number }, frame: TrackFrame): boolean {
+    const limit = frame.width[proj.index] / 2 - BARRIER_MARGIN_M;
     if (Math.abs(proj.d) <= limit) return false;
 
     const side = Math.sign(proj.d);

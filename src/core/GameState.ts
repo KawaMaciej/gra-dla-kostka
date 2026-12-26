@@ -22,8 +22,13 @@ export type RacePhase =
   | 'safety_car' // samochód bezpieczeństwa
   | 'finished';  // wyścig zakończony
 
-/** Faza pit stopu (ETAP 5): none → approach → stopping → done. */
-export type PitPhase = 'none' | 'approach' | 'stopping' | 'done';
+/**
+ * Faza pit stopu (ETAP 5): none → toBox (jazda po pit lane do boksu) → stopping (postój)
+ * → exiting (jazda po pit lane do wyjścia) → done (z powrotem na torze).
+ */
+export type PitPhase = 'none' | 'toBox' | 'stopping' | 'exiting' | 'done';
+/** Rodzaj naprawy w bieżącym postoju. */
+export type PitRepair = 'standard' | 'long';
 
 // ── Stan pojedynczego bolidu ──────────────────────────────────────────────────
 
@@ -88,6 +93,10 @@ export interface CarState {
   pitStopAfterLap: number;
   /** Pozostały czas postoju w boksie (s). */
   pitStopTimer: number;
+  /** Dystans na linii pit lane środka boksu tego zespołu (m). */
+  pitBoxS: number;
+  /** Rodzaj naprawy w bieżącym/ostatnim postoju. */
+  pitRepair: PitRepair;
   /** Liczba wykonanych pit stopów. */
   pitStops: number;
   /** Łączny czas postoju w boksie (s). */
@@ -183,6 +192,8 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
     pitPhase: 'none',
     pitStopAfterLap: 0,
     pitStopTimer: 0,
+    pitBoxS: 0,
+    pitRepair: 'standard',
     pitStops: 0,
     pitStopTime: 0,
     lateralOffset: 0,

@@ -354,18 +354,25 @@ Zrobione:
 Znane ograniczenia: kolizje przybliżone (dyski, bez uszkodzeń), banda zamiast wypadnięcia.
 
 ---
-## 15. SESJA 9 — ETAP 5 (opony, paliwo, uszkodzenia, pit stopy) — ZROBIONE
+## 15. SESJA 9 — ETAP 5 (opony, paliwo, uszkodzenia, pit stopy na fizycznej linii pit lane) — ZROBIONE
 
-Szczegóły: `RAPORT_ETAP5.md`. Testy: `npm test` (63 testy), `npm run test:e2e`.
+Szczegóły: `RAPORT_ETAP5.md`. Testy: `npm test` (74 testy), `npm run test:e2e`.
 
 Zrobione:
 - `physics/Tyres.ts`: mieszanki SOFT / MEDIUM / HARD (przyczepność, optimum i okno temperatur,
   zużycie, klif). `gripCoefficient` przyjmuje mieszankę.
-- `race/PitStops.ts`: plan pit stopu, punkt boksu na prostej, zjazd z limitem 80 km/h,
-  postój 2,5 s, wymiana mieszanki, tankowanie.
+- Pit lane jako osobna linia w SVG (`data-role="pit"`, `data-entry`, `data-exit`), generowana
+  przez `scripts/gen-pit-lane.ts`; `TrackBuilder.buildPitLane` buduje geometrię i punkty wjazdu/wyjścia.
+- Bolid fizycznie zjeżdża na linię pit lane (`PhysicsEngine.enterPit/exitPit`, ramka i profil per bolid),
+  hamuje do własnego boksu, stoi, wraca na tor. Kolejka w pit lane (bez wyprzedzania).
+- Serwis: zmiana opon, tankowanie; naprawa standard 2,5 s +5 % stanu technicznego,
+  długi postój 7,5 s (3×) +40 %; długi wybierany automatycznie, gdy stan < 0,9 (do potwierdzenia).
 - Uszkodzenia po mocnych kontaktach (`Game.applyDamage`, stan techniczny ≥ 0,6), wpływ na moc
   i przyczepność (`PhysicsEngine.specFor`).
+- Poprawka ETAP 4: limit `speedCap` z decyzji AI działa teraz na gaz i hamulec (wcześniej tylko
+  na raportowaną wartość). Kontakty na torze na circuit-01 spadły z ok. 3450 do 7.
 - Panel kierowcy: MIESZANKA i PIT STOP. Zdarzenie `pitStopCompleted`.
+- Renderer rysuje linię pit lane.
 
-Ograniczenia: pit lane bez osobnej trasy w SVG; jeden pit stop na bolid; brak naprawy uszkodzeń.
-
+Ograniczenia: długi postój nie występuje w zwykłym wyścigu; brak wyboru naprawy przez zespół;
+kilka kontaktów przy wjeździe/wyjściu z pit lane; jeden pit stop na bolid.

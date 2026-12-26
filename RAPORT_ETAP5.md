@@ -1,65 +1,105 @@
-# Raport ETAPU 5 — opony, temperatura, paliwo, uszkodzenia, pit stopy
+# Raport ETAP 5 — opony, paliwo, uszkodzenia, pit stopy
 
-Zakres wg `projekt.md` §5.5 (opony), §5.1 (parametry bolidu), §14 (ETAP 5).
+Zakres (projekt.md §5.5, §4, §14): mieszanki opon, temperatura i zużycie, paliwo, uszkodzenia
+po mocnych kontaktach, **pit stop na fizycznej linii pit lane**.
 
-## Co zostało zrobione
+## Co zrobiono
 
-### Opony (`src/physics/Tyres.ts`, `TireModel.ts`)
-- Trzy mieszanki z różnymi parametrami: SOFT (przyczepność ×1,04, optimum 94 °C, zużycie ×1,8),
-  MEDIUM (referencja: ×1,00, 90 °C, ×1,0), HARD (×0,96, 100 °C, ×0,6).
-- `gripCoefficient(baseGrip, temp, wear, compound)`: okno temperatur zależne od mieszanki
-  (poza nim do −30 %), zużycie do −25 %, a powyżej „klifu” mieszanki dodatkowo do −15 %.
-- Zużycie na metr = `TIRE_WEAR_PER_METER × wearMul` mieszanki.
-- Nagrzewanie i stygnięcie (`updateTyreTemperature`) pozostają z ETAPU 2.
+### Opony i paliwo
+- `src/physics/Tyres.ts`: mieszanki SOFT / MEDIUM / HARD — mnożnik przyczepności (`gripMul`),
+  optimum i okno temperatur, mnożnik zużycia (`wearMul`), klif zużycia (`cliffWear`).
+  Start: MEDIUM.
+- `TireModel.gripCoefficient(baseGrip, temp, wear, compound)` uwzględnia mieszankę.
+- Paliwo i zużycie opon liczone z przejechanej drogi (jak w ETAP 2), mnożnik zużycia z mieszanki.
 
-### Paliwo
-- Spalanie z ETAPU 2. W pit stopie tankowanie do potrzebnej ilości na pozostałe okrążenia
-  (2,6 kg/okr. + 2 kg rezerwy), nie więcej niż 110 kg.
+### Uszkodzenia
+- `Game.applyDamage`: zbliżanie powyżej 6 m/s zmniejsza stan techniczny
+  (`0,0008` na m/s powyżej progu), nie niżej niż 0,6.
+- `PhysicsEngine.specFor`: przy stanie technicznym < 1 spada moc (do −15 %) i przyczepność (do −5 %).
 
-### Uszkodzenia (`Game.applyDamage`)
-- Po nowym kontakcie pary, gdy prędkość zbliżania przekracza 6 m/s, stan techniczny spada
-  o 0,0008 na każdy m/s ponad progiem (minimum 0,6).
-- Wpływ na jazdę (`PhysicsEngine.specFor`): moc ×(0,85 + 0,15·stan), przyczepność bazowa
-  ×(0,95 + 0,05·stan).
+### Pit lane — fizyczna linia (nowy model)
+Bolid zjeżdża na **osobną linię** (ścieżka `data-role="pit"` w SVG, generowana przez
+`scripts/gen-pit-lane.ts`), która odchodzi od toru przy wjeździe i wraca na tor przy wyjściu.
+Odległość od toru głównego w pit lane: ok. 14–18 m (zmierzone 15,6–18,5 m).
 
-### Pit stopy (`src/race/PitStops.ts`)
-- Plan deterministyczny: każdy bolid zjeżdża raz, po okrążeniu 4–8 (zależnie od pozycji
-  w gridzie), zakładając na przemian SOFT i HARD.
-- Punkt boksu wybierany na najprostszym odcinku toru (20–80 % długości, najmniejsza średnia
-  krzywizna na ±150 m).
-- Przebieg: strefa zjazdu (200 m) z limitem 80 km/h → hamowanie do zera → postój 2,5 s
-  (fizyka wstrzymana, czas biegnie) → wymiana mieszanki, zużycie 0, temperatura startowa,
-  tankowanie → limit 80 km/h w strefie wyjazdu (150 m).
-- Limit pit lane łączy się z decyzją AI przez `min(speedCap)`.
-- Nowe zdarzenie `pitStopCompleted` i panel kierowcy (MIESZANKA, PIT STOP).
+- `data-entry` / `data-exit` w SVG wyznaczają punkty wjazdu i wyjścia (metry na torze głównym
+  wyliczone przez `TrackBuilder.buildPitLane`). Circuit-01: wjazd 60 m, wyjście 440 m.
+  Circuit-02: wjazd 280,8 m, wyjście 500,8 m.
+- Fazy bolidu (`CarState.pitPhase`): `none` → `toBox` → `stopping` → `exiting` → `done`.
+- **Wjazd**: na torze głównym bolid hamuje od `PIT_APPROACH_M` (300 m) przed wjazdem do
+  `PIT_LANE_SPEED` (80 km/h). Po przekroczeniu punktu wjazdu przechodzi na linię pit lane
+  w miejscu, w którym jest — bez teleportu (`PhysicsEngine.enterPit`).
+- **Jazda do boksu**: profil prędkości na linii pit lane hamuje do zera w boksie
+  danego bolidu (`buildPitProfile`, hamowanie 12 m/s²). Za boksem prędkość docelowa to 0,
+  więc bolid, który go minął, hamuje, a nie przyspiesza.
+- **Boks**: każdy bolid ma własny boks (20 slotów co 8 m wokół środka strefy boksów).
+  Zatrzymanie to prędkość < 0,6 m/s w tolerancji ±2 m wokół boksu.
+- **Wyjazd**: po postoju profil prędkości to stałe 80 km/h; po dojechaniu do końca linii
+  bolid wraca na tor główny w punkcie wyjścia (`PhysicsEngine.exitPit`).
+- **Kolejka**: bolid nie wyprzedza bolidu przed sobą na linii pit lane. Bolid jadący do boksu
+  jest traktowany jako zatrzymujący się w swoim boksie (predykcja), stojący lub wyjeżdżający —
+  po bieżącej prędkości. Odstęp 14 m, hamowanie kolejki 5 m/s².
+- Na linii pit lane nie ma bandy toru ani flagi „poza torem”; AI (`DriverAI`) pomija bolidy
+  w pit lane jako sąsiadów.
+- Dystans na torze głównym w pit lane jest mapowany liniowo między wjazdem a wyjściem
+  (`PitStopController.mapToMain`). Dzięki temu klasyfikacja, sektory i liczba okrążeń
+  działają bez zmian (linia pit lane nie przecina linii start/meta).
 
-## Poprawki w trakcie
+### Zasady serwisu (naprawa)
+Każdy pit stop: **zmiana opon** na zaplanowaną mieszankę, zużycie opon 0, temperatura opon
+do okna mieszanki, tankowanie do potrzebnego paliwa.
 
-- **Uszkodzenia za mocne.** Pierwsza wersja (próg 3 m/s, 0,01 na m/s) obniżała stan techniczny
-  wszystkich bolidów do dolnego progu 0,6 na obu torach. Po dostrojeniu (próg 6 m/s, 0,0008)
-  stan techniczny rozkłada się od 0,6 do 0,94.
+| Postój | Czas | Naprawa stanu technicznego |
+|---|---|---|
+| standardowy | 2,5 s | +5 % (do max 100 %) |
+| długi (3×) | 7,5 s | +40 % (do max 100 %) |
 
-## Wyniki (pełny wyścig, 12 okrążeń)
+Wybór: długi postój, gdy stan techniczny < 0,9 (`PIT_REPAIR_THRESHOLD`), inaczej standardowy.
+**Ten próg jest decyzją domyślną** — patrz „Otwarte pytania".
 
-| Tor | Czas wyścigu | Pit stopy | Czas postoju | Mieszanki | Bolidy na mecie | NaN |
-|---|---|---|---|---|---|---|
-| circuit-01 | ~667 s | 20 (po jednym na bolid) | 2,5 s | 10× SOFT, 10× HARD (na zjazd) | 20/20 | nie |
-| circuit-02 | ~771 s | 20 (po jednym na bolid) | 2,5 s | 10× SOFT, 10× HARD (na zjazd) | 20/20 | nie |
+### Plan zjazdu
+`planPitStop(gridIndex, totalLaps)`: po okrążeniu `min(totalLaps−2, 4 + i%5)`,
+mieszanka HARD (parzyste) lub SOFT (nieparzyste). Jeden pit stop na bolid.
 
-## Testy
+### Pozostałe zmiany
+- `PitStops.ts` (nowy model): `PitStopController` (`approachCap`, `reachesEntry`, `mapToMain`,
+  `boxFor`, `queueCap`, `reachedBox`, `reachedExit`, `startStop`, `tickStop`).
+- `Game.tickCar` dzieli się na `tickOnTrack` / `tickInPit` / postój.
+- Panel kierowcy: „WJAZD DO PIT LANE”, „BOKS x s (wymiana + naprawa)”, „WYJAZD Z PIT LANE”,
+  „ZROBIONY (n)”.
+- Renderer rysuje linię pit lane jako osobny pas obok toru.
+- **Poprawka ETAP 4:** `PhysicsEngine.step` wpisywał `decision.speedCap` do raportowanego
+  `targetSpeed` **po** wyliczeniu gazu i hamulca, więc limit odstępu (following) z `DriverAI`
+  nie działał na fizykę. Teraz limit wchodzi do `computeControl`. Efekt: kontakty na torze
+  na circuit-01 spadły z ok. 3450 do 7 w pełnym wyścigu.
 
-- `scripts/pit-tyres.test.ts` (nowy, 14 testów): parametry mieszanek, okno temperatur, klif
-  zużycia, nagrzewanie i stygnięcie, pit stop jednostkowo (zjazd, postój, nowa mieszanka,
-  zużycie, paliwo, czas postoju), brak zjazdu przed planem, deterministyczny plan, punkt boksu
-  na prostej, pełny wyścig (jeden pit stop na bolid, czas postoju, 12 okrążeń, bez NaN,
-  uszkodzenia w granicach, zużycie i paliwo w zakresie).
-- `npm test`: **63/63**. `tsc --noEmit` OK. `vite build` OK. `npm run test:e2e`: **E2E OK**.
+## Testy i weryfikacja
+- `npm test`: **74/74** (`scripts/pit-tyres.test.ts`: 25 testów — opony, temperatura, zużycie,
+  geometria pit lane, wjazd, limit hamowania, mapowanie, boksy, kolejka, naprawa, plan,
+  pełne wyścigi na obu torach).
+- Testy integracyjne sprawdzają m.in.: każdy bolid wykonuje jeden pit stop; bolid jedzie po
+  linii pit lane (odsunięcie 8–20 m od toru); czas postoju odpowiada wybranej naprawie;
+  wszyscy kończą 12 okrążeń; brak NaN.
+- `npx tsc --noEmit`: bez błędów.
+- `npx vite build`: OK.
+- `npm run test:e2e`: OK.
+- Pełna diagnostyka wyścigów (20 bolidów):
+  - circuit-01: 20/20 zjazdów, 2,5 s postoju, wszyscy kończą, kontakty 10, bez NaN;
+  - circuit-02: 20/20 zjazdów, 2,5 s postoju, wszyscy kończą, kontakty 37, bez NaN;
+  - żaden bolid nie opuścił asfaltu na torze głównym.
+- Zrzut ekranu: linia pit lane odchodzi od prostej startowej przy S/F i wraca na tor.
 
-## Ograniczenia
+## Znane ograniczenia
+- W zwykłym wyścigu długi postój **nie wystąpi**: stan techniczny nie spada poniżej 0,9
+  (zużycie z kontaktów jest małe). Ścieżka długiego postoju jest pokryta testem jednostkowym.
+- Kontakty w pit lane z bolidami na torze głównym przy wjeździe/wyjściu (kilka na wyścig);
+  bolidy w pit lane nie kolidują między sobą (kolejka ich rozdziela).
+- Wybór naprawy jest automatyczny (próg 0,9). Brak wyboru kierowcy/zespołu.
+- Brak sprawdzenia, czy linia pit lane nie przecina się z torem w pobliżu końca pętli
+  zamykającej (cięciwa w geometrii ma ~884 m na circuit-01; bolid tam nie dojeżdża).
+- Uszkodzenia nie są naprawiane poza pit stopem.
 
-- Pit lane nie jest osobną trasą w SVG: zjazd i boks są opisane przez limity prędkości
-  na torze głównym. Brak osobnej linii pit lane z pliku SVG.
-- Strategia jest jedna na bolid (jeden pit stop, z góry zaplanowany). Brak reakcji na
-  zużycie i pogodę (`WeatherSystem` nie istnieje).
-- Uszkodzenia działają tylko przez moc i przyczepność. Brak awarii, kar i wycofań.
-- Stan techniczny nie wymaga naprawy w boksie; pit stop nie naprawia uszkodzeń.
+## Otwarte pytania do autora
+1. Naprawa: czy wybór „5 % w 2,5 s” / „40 % w 7,5 s” ma należeć do zespołu (decyzja strategii),
+   a nie być automatyczny według progu 0,9?
+2. Czy pit lane ma mieć dwa pasy (szybki i roboczy), zamiast kolejki?

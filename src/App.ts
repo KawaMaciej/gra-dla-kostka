@@ -257,8 +257,9 @@ function sectorBest(car: CarState, records: RaceRecords, i: number): 'race' | 'p
 /** Status pit stopu dla panelu kierowcy (ETAP 5). */
 function pitStatusText(car: CarState): string {
   switch (car.pitPhase) {
-    case 'approach': return 'ZJAZD DO BOKSU';
-    case 'stopping': return `POSTÓJ ${car.pitStopTimer.toFixed(1)} s`;
+    case 'toBox':    return 'WJAZD DO PIT LANE';
+    case 'stopping': return `BOKS ${car.pitStopTimer.toFixed(1)} s (${car.pitRepair === 'long' ? 'wymiana + długa naprawa' : 'wymiana + naprawa'})`;
+    case 'exiting':  return 'WYJAZD Z PIT LANE';
     case 'done':     return `ZROBIONY (${car.pitStops})`;
     default:
       return car.pitStops > 0

@@ -35,7 +35,7 @@ import { resolveCollisions } from '../physics/CollisionSystem';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 import { Timing } from '../race/Timing';
-import { PitStopController, findStraightBox, planPitStop } from '../race/PitStops';
+import { PitStopController, buildPitLayout, planPitStop } from '../race/PitStops';
 import type { TimingEvent } from '../race/Timing';
 import { assignPositions } from '../race/Classification';
 
@@ -51,7 +51,8 @@ export class Game {
     private frame: TrackFrame;
   private physics: PhysicsEngine;
   private timing: Timing;
-  private pit: PitStopController;
+  /** Pit stopy (ETAP 5); null, gdy tor nie ma linii pit lane. */
+  private pit: PitStopController | null;
   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
@@ -74,7 +75,8 @@ export class Game {
 
     this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
     this.timing = new Timing(this._state.records, this.sectorCount);
-    this.pit = new PitStopController(findStraightBox(this.frame), track.geometry.length);
+    const pitLayout = buildPitLayout(track.geometry);
+    this.pit = pitLayout ? new PitStopController(pitLayout) : null;
 
     // Inicjalizacja stanów bolidów
     for (const driver of drivers) {
@@ -184,9 +186,10 @@ export class Game {
       car.trackDistance = targetDist;
       car.lateralOffset = side * laneOffset;
       // Plan pit stopu (ETAP 5): po którym okrążeniu i na jaką mieszankę.
-      const plan = planPitStop(i, this._state.totalLaps);
-      car.pitStopAfterLap = plan.afterLap;
-      car.nextCompound = plan.compound;
+      const plan = this.pit ? planPitStop(i, this._state.totalLaps) : null;
+      car.pitStopAfterLap = plan?.afterLap ?? 0;
+      car.nextCompound = plan?.compound ?? car.tyreCompound;
+      car.pitBoxS = this.pit ? this.pit.boxFor(i) : 0;
       // Za linią startu: pierwsze przekroczenie zaczyna okrążenie 1, nie kończy go.
       car.lapsCompleted = -1;
       car.totalDistance = targetDist - length;
@@ -215,8 +218,10 @@ export class Game {
 
     // ETAP 4: decyzje AI (wyprzedzanie/obrona/pamięć kontaktu) — raz na tik,
     // na spójnym stanie wszystkich bolidów.
-    for (const car of running) {
-      this.ai.decide(car, running, simTime);
+    // Bolidy na pit lane nie biorą udziału w decyzjach wyścigowych toru (ich s jest na linii pit lane).
+    const onTrack = running.filter((c) => !c.inPit);
+    for (const car of onTrack) {
+      this.ai.decide(car, onTrack, simTime);
     }
 
     // Kolejność wg klasyfikacji: lider przetwarzany pierwszy (flaga w szachownicę).
@@ -269,36 +274,50 @@ export class Game {
     const length = this.track.geometry.length;
     car.prevPosition.copy(car.position);
 
-    // ETAP 4: decyzja AI z tego tiku (wyprzedzanie/obrona/unik) jedzie do fizyki.
-    // ETAP 5: pit stop — faza zjazdu i limit pit lane łączą się z decyzją AI.
-    const remaining = Math.max(0, this._state.totalLaps - Math.max(0, car.lapsCompleted));
-    const finishedStop = this.pit.update(car, dt, car.speed, remaining);
-    if (finishedStop) {
-      this.physics.refreshProfile(car);
-      this.bus.emit('pitStopCompleted', {
-        driverId: car.driverId,
-        lap: Math.max(0, car.lapsCompleted),
-        compound: car.tyreCompound,
-      });
-    }
     if (car.pitPhase === 'stopping') {
-      // Postój w boksie: fizyka wstrzymana, czas biegnie.
+      // Postój w boksie (ETAP 5): bolid stoi, czas biegnie, serwis odlicza.
       this.physics.halt(car);
-      car.totalDistance = car.lapsCompleted * length + car.trackDistance;
-      car.currentLapTime = (car.finishTime ?? simTime) - car.lapStartTime;
-      return;
+      if (this.pit!.tickStop(car, dt, this.remainingLaps(car))) this.onPitServiceDone(car);
+    } else if (car.inPit) {
+      this.tickInPit(car, dt, simTime);
+    } else {
+      this.tickOnTrack(car, dt, simTime);
     }
 
+    car.totalDistance = car.lapsCompleted * length + car.trackDistance;
+    // Przed przecięciem linii startu czas okrążenia jeszcze nie biegnie.
+    car.currentLapTime = car.lapsCompleted < 0 ? 0 : (car.finishTime ?? simTime) - car.lapStartTime;
+  }
+
+  /** Liczba okrążeń pozostałych do mety (do planu tankowania). */
+  private remainingLaps(car: CarState): number {
+    return Math.max(0, this._state.totalLaps - Math.max(0, car.lapsCompleted));
+  }
+
+  /** Krok bolidu na torze głównym; przy przekroczeniu wjazdu przełącza go na linię pit lane. */
+  private tickOnTrack(car: CarState, dt: number, simTime: number): void {
+    const pit = this.pit;
+
+    // Decyzja AI z tego tiku oraz limit hamowania przed wjazdem do pit lane (ETAP 5).
     const ai = this.ai.getDecision(car.driverId);
-    const pitCap = this.pit.speedCap(car);
+    const pitCap = pit ? pit.approachCap(car) : Infinity;
     const decision = {
       mode: ai?.mode ?? 'normal',
       targetId: ai?.targetId ?? null,
       laneAdjust: ai?.laneAdjust ?? 0,
       speedCap: Math.min(ai?.speedCap ?? Infinity, pitCap),
     } as const;
+    const prevS = car.trackDistance;
     const result = this.physics.step(car, dt, { decision });
-    car.trackDistance = result.s;
+    let s = result.s;
+
+    if (pit && pit.reachesEntry(car, prevS, result.s)) {
+      // Wjazd: bolid nie jest teleportowany — przechodzi na linię pit lane w miejscu, w którym jest.
+      const sPit = this.physics.enterPit(car, pit.layout, car.pitBoxS);
+      car.pitPhase = 'toBox';
+      s = pit.mapToMain(sPit);
+    }
+    car.trackDistance = s;
 
     if (result.crossedLine) {
       // Linia start/meta: moment przecięcia wyznaczamy z odległości za linią.
@@ -307,12 +326,50 @@ export class Game {
       this.publish(events);
       if (events.some((e) => e.type === 'lapCompleted')) this.afterLapCounted(car, crossTime);
     } else {
-      this.tickSectors(car, result.s, result.deltaS, simTime);
+      this.tickSectors(car, s, result.deltaS, simTime);
+    }
+  }
+
+  /**
+   * Krok bolidu na linii pit lane (ETAP 5): jazda do boksu, postój (faza `stopping`
+   * obsługuje tickCar) i jazda do wyjścia. Dystans mapowany na skalę toru głównego,
+   * dzięki czemu klasyfikacja i sektory działają bez zmian.
+   */
+  private tickInPit(car: CarState, dt: number, simTime: number): void {
+    const pit = this.pit!;
+    // Kolejka: bolid nie wyprzedza innego bolidu na linii pit lane.
+    const queueCap = pit.queueCap(car, this._state.cars.values());
+    const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap: queueCap } as const;
+    const result = this.physics.step(car, dt, { decision });
+    const sPit = result.s;
+
+    if (car.pitPhase === 'toBox' && pit.reachedBox(car, sPit, car.speed)) {
+      this.physics.halt(car);
+      pit.startStop(car);
+      car.trackDistance = pit.mapToMain(sPit);
+      return;
+    }
+    if (car.pitPhase === 'exiting' && pit.reachedExit(sPit)) {
+      // Wyjście: powrót na tor główny w punkcie wyjścia.
+      this.physics.exitPit(car);
+      car.pitPhase = 'done';
+      return;
     }
 
-    car.totalDistance = car.lapsCompleted * length + car.trackDistance;
-    // Przed przecięciem linii startu czas okrążenia jeszcze nie biegnie.
-    car.currentLapTime = car.lapsCompleted < 0 ? 0 : (car.finishTime ?? simTime) - car.lapStartTime;
+    const s = pit.mapToMain(sPit);
+    car.trackDistance = s;
+    this.tickSectors(car, s, result.deltaS * pit.scale, simTime);
+  }
+
+  /** Koniec postoju: powiadomienie i przeliczenie profilu toru (nowa masa i opony). */
+  private onPitServiceDone(car: CarState): void {
+    this.physics.refreshProfile(car);
+    this.physics.setPitExitProfile(car);
+    this.bus.emit('pitStopCompleted', {
+      driverId: car.driverId,
+      lap: Math.max(0, car.lapsCompleted),
+      compound: car.tyreCompound,
+    });
   }
 
   /** Wejście w sektor następuje, gdy dystans przekracza granicę `startDistance` sektora. */

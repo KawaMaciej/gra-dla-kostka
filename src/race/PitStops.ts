@@ -1,170 +1,244 @@
 /**
- * Pit stopy (ETAP 5).
+ * Pit stopy (ETAP 5, projekt.md §4, §14).
  *
- * Model uproszczony: bolid zjeżdża na stanowisko w wybranym miejscu toru (boks),
- * hamuje do zera, stoi `PIT_STOP_S` sekund, po czym dostaje nową mieszankę,
- * świeże zużycie, temperaturę startową i paliwo na pozostałe okrążenia.
- * Pit lane nie jest osobną trasą — przed i po boksie obowiązuje limit prędkości.
+ * Pit lane to osobna linia obok toru (ścieżka `data-role="pit"` w SVG). Bolid:
+ *   1. hamuje na torze do prędkości wjazdu i skręca na linię pit lane (`toBox`),
+ *   2. jedzie po linii pit lane do boksu i zatrzymuje się (`stopping`),
+ *   3. stoi, a serwis wymienia opony i naprawia bolid (`exiting` po postoju),
+ *   4. jedzie pit lane do wyjścia i wraca na tor (`done`).
  *
- * Moduł nie zna fizyki: zwraca limity prędkości i zmienia stan bolidu.
+ * Serwis:
+ *   - standardowy postój (2,5 s): zmiana opon, naprawa +5 % stanu technicznego,
+ *   - długi postój (3× dłużej, 7,5 s): zmiana opon, naprawa +40 % stanu technicznego.
+ *   Długi postój wybierany, gdy stan techniczny spadł poniżej PIT_REPAIR_THRESHOLD.
+ *
+ * Moduł nie wykonuje fizyki — wyznacza limity i stan. Fizykę przełącza PhysicsEngine.
  */
 
-import type { CarState, PitPhase } from '../core/GameState';
+import type { CarState } from '../core/GameState';
+import type { TrackGeometry } from '../tracks/TrackGeometry';
+import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
 
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
-/** Ile metrów przed boksem zaczyna się strefa zjazdu. */
-export const PIT_APPROACH_M = 200;
-/** Ile metrów za boksem trwa strefa wyjazdu z limitem. */
-export const PIT_EXIT_M = 150;
-/** Czas stania w boksie (s): zmiana kół i tankowanie. */
+/** Hamowanie na torze przed wjazdem (m/s²), by zdjąć prędkość do limitu pit lane. */
+export const PIT_ENTRY_DECEL = 30;
+/** Hamowanie w pit lane przed boksem (m/s²) — profil prędkości na linii pit lane. */
+export const PIT_BOX_DECEL = 12;
+/** Standardowy postój (s): zmiana opon i naprawa. */
 export const PIT_STOP_S = 2.5;
-/** Prędkość uznawana za zatrzymanie (m/s). */
+/** Długi postój (s): 3× standardowy; daje większą naprawę. */
+export const PIT_STOP_LONG_S = 3 * PIT_STOP_S;
+/** Naprawa przy standardowym postoju (przyrost stanu technicznego). */
+export const PIT_REPAIR_STANDARD = 0.05;
+/** Naprawa przy długim postoju. */
+export const PIT_REPAIR_LONG = 0.4;
+/** Poniżej tego stanu technicznego serwis wybiera długi postój. */
+export const PIT_REPAIR_THRESHOLD = 0.9;
+/** Tolerancja zatrzymania w boksie (m) i prędkość uznawana za postój (m/s). */
+const BOX_TOLERANCE_M = 2;
+/** Każdy bolid ma własny boks: 20 slotów rozstawionych co BOX_SLOT_M metrów wzdłuż pit lane. */
+export const BOX_SLOT_M = 8;
+export const BOX_SLOTS = 20;
+/** Odstęp (m) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
+export const PIT_QUEUE_GAP_M = 14;
+/** Hamowanie w kolejce pit lane (m/s²) — zapas względem realnego hamowania. */
+export const PIT_QUEUE_DECEL = 5;
 const STOPPED_SPEED = 0.6;
-/** Tolerancja zatrzymania przed/za punktem boksu (m). */
-const BOX_WINDOW_BEFORE_M = 60;
-const BOX_WINDOW_AFTER_M = 40;
-/** Paliwo na okrążenie (kg) — do obliczenia tankowania; zgodne z FUEL_BURN_PER_METER. */
+/** Odległość (m) przed wjazdem, od której bolid zaczyna hamować na torze. */
+export const PIT_APPROACH_M = 300;
+/** Paliwo na okrążenie (kg) i rezerwa — do obliczenia tankowania. */
 const FUEL_PER_LAP_KG = 2.6;
 const FUEL_RESERVE_KG = 2;
 const FUEL_CAPACITY_KG = 110;
 
-/**
- * Plan pit stopu dla bolidu o indeksie `gridIndex` (deterministyczny).
- * Wszyscy zjeżdżają raz, w różnych okrążeniach (4–8), na zmianę SOFT/HARD.
- * Zwraca { afterLap, compound } — po ilu okrążeniach i na jaką mieszankę.
- */
+/** Plan pit stopu dla bolidu o indeksie `gridIndex`: po którym okrążeniu i jaka mieszanka. */
 export function planPitStop(gridIndex: number, totalLaps: number): { afterLap: number; compound: TyreCompound } {
   const afterLap = Math.min(totalLaps - 2, 4 + (gridIndex % 5));
   const compound: TyreCompound = gridIndex % 2 === 0 ? 'HARD' : 'SOFT';
   return { afterLap, compound };
 }
 
+/** Geometria pit lane przygotowana do fizyki i mapowania na tor główny. */
+export interface PitLaneLayout {
+  /** Ramka linii pit lane (zamknięta pętla z odcinkiem zamykającym daleko od linii). */
+  frame: TrackFrame;
+  /** Limit prędkości po wyjściu z boksu: stały PIT_LANE_SPEED na całej linii (m/s). */
+  exitProfile: Float64Array;
+  /** Dystans na torze głównym: wjazd i wyjście. */
+  entryS: number;
+  exitS: number;
+  /** Długość części roboczej pit lane (m) — od wjazdu do wyjścia. */
+  pitLength: number;
+  /** Dystans na linii pit lane środka strefy boksów (m). */
+  boxS: number;
+  /** Długość toru głównego (m). */
+  mainLength: number;
+}
+
+/**
+ * Profil prędkości jazdy do boksu: limit PIT_LANE_SPEED, hamowanie tak, by zatrzymać się
+ * w punkcie `boxS`. Za boksem prędkość docelowa to 0 — bolid, który go minął, hamuje
+ * (a nie przyspiesza) i zatrzymuje się tuż za nim.
+ */
+export function buildPitProfile(frame: TrackFrame, boxS: number): Float64Array {
+  const profile = new Float64Array(frame.count);
+  for (let i = 0; i < frame.count; i++) {
+    const s = frame.distanceAt(i);
+    profile[i] = s <= boxS
+      ? Math.min(PIT_LANE_SPEED, Math.sqrt(2 * PIT_BOX_DECEL * Math.max(0, boxS - s)))
+      : 0;
+  }
+  return profile;
+}
+
+/** Układ pit lane z geometrii toru; null, gdy tor nie ma pit lane. */
+export function buildPitLayout(geometry: TrackGeometry): PitLaneLayout | null {
+  const p = geometry.pitLane;
+  if (!p.geometry) return null;
+  const frame = new TrackFrame(p.geometry);
+  return {
+    frame,
+    exitProfile: new Float64Array(frame.count).fill(PIT_LANE_SPEED),
+    entryS: p.entryDistance,
+    exitS: p.exitDistance,
+    pitLength: p.exitPitDistance,
+    boxS: p.boxPitDistance,
+    mainLength: geometry.length,
+  };
+}
+
 export class PitStopController {
-  /** Dystans (m) punktu boksu na torze. */
-  readonly boxDistance: number;
-  readonly trackLength: number;
+  constructor(readonly layout: PitLaneLayout) {}
 
-  constructor(boxDistance: number, trackLength: number) {
-    this.boxDistance = boxDistance;
-    this.trackLength = trackLength;
+  private get L(): number {
+    return this.layout.mainLength;
   }
 
-  /** Odległość wzdłuż toru od punktu boksu do przodu (m), cyklicznie. */
-  private aheadOfBox(s: number): number {
-    const L = this.trackLength;
-    let d = s - this.boxDistance;
-    if (d < -L / 2) d += L;
-    else if (d > L / 2) d -= L;
-    return d;
+  /** Dystans boksu bolidu o numerze `slot` (0..BOX_SLOTS−1) na linii pit lane (m). */
+  boxFor(slot: number): number {
+    const centred = (slot % BOX_SLOTS) - (BOX_SLOTS - 1) / 2;
+    return this.layout.boxS + centred * BOX_SLOT_M;
   }
 
   /**
-   * Limit prędkości z przepisów pit lane dla tego bolidu (m/s), Infinity = brak.
-   * Wywoływany co tik przed fizyką.
+   * Limit prędkości w pit lane wynikający z kolejki: bolid nie wyprzedza innego
+   * bolidu na linii pit lane. Bolid jadący do boksu traktowany jest jako zatrzymujący
+   * się w swoim boksie (predykcja), a bolid stojący lub wyjeżdżający — po bieżącej prędkości.
+   * Hamuje tak, by zatrzymać się PIT_QUEUE_GAP_M za nim.
    */
-  speedCap(car: CarState): number {
-    if (car.pitPhase === 'approach') {
-      const d = this.aheadOfBox(car.trackDistance);
-      // Od wejścia w strefę: limit; tuż przed boksem: zero (hamowanie do postoju).
-      if (d < -BOX_WINDOW_BEFORE_M) return PIT_LANE_SPEED;
-      return 0;
+  queueCap(car: CarState, cars: Iterable<CarState>): number {
+    let best = Infinity;
+    for (const other of cars) {
+      if (other === car || !other.inPit || other.retired) continue;
+      const gap = other.trackDistance - car.trackDistance;
+      if (gap <= 0) continue;
+      let cap: number;
+      if (other.pitPhase === 'toBox') {
+        // Zatrzyma się w swoim boksie (albo dalej, jeśli już go minął). Boks przeliczony na skalę toru.
+        const stopAt = Math.max(other.trackDistance, this.mapToMain(other.pitBoxS));
+        cap = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.trackDistance - PIT_QUEUE_GAP_M));
+      } else {
+        const g = Math.max(0, gap - PIT_QUEUE_GAP_M);
+        cap = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * g);
+      }
+      best = Math.min(best, cap);
     }
-    if (car.pitPhase === 'done') {
-      const d = this.aheadOfBox(car.trackDistance);
-      if (d >= -BOX_WINDOW_BEFORE_M && d <= PIT_EXIT_M) return PIT_LANE_SPEED;
-    }
-    return Infinity;
+    return best;
+  }
+
+  /** Przelicznik drogi pit lane na skalę toru głównego (m na m). */
+  get scale(): number {
+    return ((this.layout.exitS - this.layout.entryS + this.L) % this.L) / this.layout.pitLength;
+  }
+
+  /** Czy bolid planuje zjazd na tym okrążeniu (jeszcze nie zjechał). */
+  isPlanned(car: CarState): boolean {
+    return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted >= car.pitStopAfterLap;
+  }
+
+  /** Odległość (m) od bolidu do wjazdu do pit lane, w przód po torze. */
+  distanceToEntry(s: number): number {
+    return (this.layout.entryS - s + this.L) % this.L;
   }
 
   /**
-   * Aktualizuje fazę pit stopu. Zwraca true, gdy bolid właśnie zakończył postój
-   * (wtedy `service` już został wykonany).
+   * Limit prędkości na torze głównym przed wjazdem: krzywa hamowania do
+   * PIT_LANE_SPEED w punkcie wjazdu. Infinity, gdy bolid nie zjeżdża.
    */
-  update(car: CarState, dt: number, speed: number, remainingLaps: number, fuelCapacity = FUEL_CAPACITY_KG): boolean {
-    // Start zjazdu: po ukończeniu zaplanowanego okrążenia, w strefie przed boksem.
-    if (car.pitPhase === 'none' && car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted >= car.pitStopAfterLap) {
-      const d = this.aheadOfBox(car.trackDistance);
-      if (d >= -PIT_APPROACH_M && d < 0) car.pitPhase = 'approach';
-    }
-
-    if (car.pitPhase === 'approach') {
-      const d = this.aheadOfBox(car.trackDistance);
-      if (speed < STOPPED_SPEED && d >= -BOX_WINDOW_BEFORE_M && d <= BOX_WINDOW_AFTER_M) {
-        car.pitPhase = 'stopping';
-        car.pitStopTimer = PIT_STOP_S;
-      } else if (d > BOX_WINDOW_AFTER_M) {
-        // Przejechał boks bez zatrzymania (awaria planu) — obsłuż jak postój, nie blokuj wyścigu.
-        car.pitPhase = 'stopping';
-        car.pitStopTimer = PIT_STOP_S;
-      }
-      return false;
-    }
-
-    if (car.pitPhase === 'stopping') {
-      car.pitStopTimer -= dt;
-      car.pitStopTime += dt;
-      if (car.pitStopTimer <= 0) {
-        this.service(car, remainingLaps, fuelCapacity);
-        return true;
-      }
-      return false;
-    }
-
-    if (car.pitPhase === 'done') {
-      const d = this.aheadOfBox(car.trackDistance);
-      if (d > PIT_EXIT_M) car.pitPhase = 'none';
-    }
-    return false;
+  approachCap(car: CarState): number {
+    if (car.inPit || car.pitPhase !== 'none' || !this.isPlanned(car)) return Infinity;
+    const d = this.distanceToEntry(car.trackDistance);
+    if (d > PIT_APPROACH_M) return Infinity;
+    return Math.sqrt(PIT_LANE_SPEED * PIT_LANE_SPEED + 2 * PIT_ENTRY_DECEL * d);
   }
 
-  /** Wymiana opon i tankowanie po postoju. */
-  private service(car: CarState, remainingLaps: number, fuelCapacity: number): void {
+  /** Odległość ze znakiem do wjazdu: dodatnia przed wjazdem, ujemna po nim (w (−L/2, L/2]). */
+  private signedToEntry(s: number): number {
+    const L = this.L;
+    const w = (((this.layout.entryS - s) % L) + L) % L;
+    return w > L / 2 ? w - L : w;
+  }
+
+  /** Czy bolid przekroczył punkt wjazdu w kroku z `prevS` do `nowS` (dystans toru głównego). */
+  reachesEntry(car: CarState, prevS: number, nowS: number): boolean {
+    if (car.inPit || car.pitPhase !== 'none' || !this.isPlanned(car)) return false;
+    return this.signedToEntry(prevS) > 0 && this.signedToEntry(nowS) <= 0;
+  }
+
+  /** Mapowanie położenia na linii pit lane na dystans toru głównego (między wjazdem a wyjściem). */
+  mapToMain(sPit: number): number {
+    const span = (this.layout.exitS - this.layout.entryS + this.L) % this.L;
+    const t = Math.min(1, Math.max(0, sPit / this.layout.pitLength));
+    return (this.layout.entryS + t * span) % this.L;
+  }
+
+  /**
+   * Czy bolid zatrzymał się w swoim boksie: stoi (prędkość bliska zera) w strefie
+   * tolerancji wokół boksu. Samo przejechanie boksu nie zatrzymuje bolidu.
+   */
+  reachedBox(car: CarState, sPit: number, speed: number): boolean {
+    const d = sPit - car.pitBoxS;
+    return d >= -BOX_TOLERANCE_M && speed < STOPPED_SPEED;
+  }
+
+  /** Czy bolid dojechał do wyjścia z pit lane. */
+  reachedExit(sPit: number): boolean {
+    return sPit >= this.layout.pitLength - 1;
+  }
+
+  /** Wybór rodzaju naprawy: długi postój, gdy stan techniczny jest poniżej progu. */
+  repairFor(car: CarState): 'standard' | 'long' {
+    return car.techCondition < PIT_REPAIR_THRESHOLD ? 'long' : 'standard';
+  }
+
+  /** Rozpoczyna postój w boksie: czas zależy od wybranej naprawy. */
+  startStop(car: CarState): void {
+    car.pitRepair = this.repairFor(car);
+    car.pitPhase = 'stopping';
+    car.pitStopTimer = car.pitRepair === 'long' ? PIT_STOP_LONG_S : PIT_STOP_S;
+  }
+
+  /**
+   * Odlicza postój. Zwraca true, gdy postój się zakończył (serwis wykonany,
+   * bolid przechodzi do fazy `exiting`).
+   */
+  tickStop(car: CarState, dt: number, remainingLaps: number, fuelCapacity = FUEL_CAPACITY_KG): boolean {
+    car.pitStopTimer -= dt;
+    car.pitStopTime += dt;
+    if (car.pitStopTimer > 0) return false;
+
     car.tyreCompound = car.nextCompound;
     car.tireWear = 0;
     car.tireTemp = TYRE_COMPOUNDS[car.tyreCompound].optTemp - 10;
+    const repair = car.pitRepair === 'long' ? PIT_REPAIR_LONG : PIT_REPAIR_STANDARD;
+    car.techCondition = Math.min(1, car.techCondition + repair);
     const needed = Math.max(0, remainingLaps) * FUEL_PER_LAP_KG + FUEL_RESERVE_KG;
     car.fuel = Math.min(fuelCapacity, Math.max(car.fuel, needed));
     car.pitStops += 1;
     car.pitStopTimer = 0;
-    car.pitPhase = 'done';
+    car.pitPhase = 'exiting';
+    return true;
   }
-
-  /** Czy bolid jest w boksie (do zatrzymania fizyki). */
-  static isStopped(phase: PitPhase): boolean {
-    return phase === 'stopping';
-  }
-}
-
-/**
- * Punkt boksu: środek najprostszego odcinka toru w zakresie 20–80 % długości
- * (najmniejsza średnia krzywizna na ±150 m). Bolidy zatrzymują się na prostej.
- */
-export function findStraightBox(frame: { count: number; length: number; curvature: Float64Array; distanceAt(i: number): number }): number {
-  const L = frame.length;
-  const window = 150;
-  let bestS = L * 0.5;
-  let bestCurv = Infinity;
-  for (let i = 0; i < frame.count; i += 10) {
-    const s = frame.distanceAt(i);
-    if (s < 0.2 * L || s > 0.8 * L) continue;
-    let sum = 0;
-    let n = 0;
-    for (let j = 0; j < frame.count; j += 5) {
-      let ds = frame.distanceAt(j) - s;
-      if (ds < -L / 2) ds += L;
-      else if (ds > L / 2) ds -= L;
-      if (Math.abs(ds) <= window) {
-        sum += Math.abs(frame.curvature[j]);
-        n++;
-      }
-    }
-    const mean = n > 0 ? sum / n : Infinity;
-    if (mean < bestCurv) {
-      bestCurv = mean;
-      bestS = s;
-    }
-  }
-  return bestS;
 }
