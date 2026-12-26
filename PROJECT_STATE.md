@@ -376,3 +376,18 @@ Zrobione:
 
 Ograniczenia: długi postój nie występuje w zwykłym wyścigu; brak wyboru naprawy przez zespół;
 kilka kontaktów przy wjeździe/wyjściu z pit lane; jeden pit stop na bolid.
+
+---
+## 16. SESJA 10 — ETAP 6 (drugi tor, wybór toru, testy, wydajność) — ZROBIONE CZĘŚCIOWO
+
+Plan: `PLAN_ETAP6.md`. Szczegóły: `RAPORT_ETAP6.md`. Testy: `npm test` (83 testy), `npm run test:e2e`, `npm run perf`.
+
+Zrobione:
+- Wybór toru w pasku sterowania (`App.switchTrack`, `Game.dispose`, `ControlsPanel.resetTransport`).
+- `scripts/tracks.test.ts`: walidacja obu torów, styczne, długość, granice, sektory, pit lane, wyścig na torze 2.
+- E2E: przełączanie torów i kontrola pętli po przełączeniach.
+- `scripts/perf.ts`: tik fizyki 20 bolidów ~0,14 ms (budżet 8,3 ms) — Web Worker niepotrzebny.
+
+Ograniczenia: brak legendy i pełnego dopracowania UI (zadanie F), brak niezależnej recenzji (G),
+przełączenie toru resetuje wyścig, wybór toru nie jest zapamiętywany.
+Decyzje otwarte: wybór naprawy przez zespół (obecnie próg 0,9), dwa pasy pit lane.

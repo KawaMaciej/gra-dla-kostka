@@ -8,8 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test scripts/game.test.ts scripts/physics.test.ts scripts/race.test.ts scripts/ai.test.ts scripts/pit-tyres.test.ts",
-    "test:e2e": "tsx scripts/e2e-test.ts"
+    "test": "tsx --test scripts/game.test.ts scripts/physics.test.ts scripts/race.test.ts scripts/ai.test.ts scripts/pit-tyres.test.ts scripts/tracks.test.ts",
+    "test:e2e": "tsx scripts/e2e-test.ts",
+    "perf": "tsx scripts/perf.ts"
   },
   "dependencies": {
     "dompurify": "^3.2.5",

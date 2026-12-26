@@ -44,6 +44,34 @@ async function main() {
   await page.waitForTimeout(3000);
   await page.screenshot({ path: 'scripts/screenshot.png' });
 
+  // ETAP 6: wybór toru. Po każdym przełączeniu: nowy tor, 20 bolidów, zegar płynie.
+  await page.getByRole('button', { name: '1×' }).click();
+  const seconds = (text: string | null) => {
+    const [m, rest] = (text ?? '0:0').split(':');
+    return Number(m) * 60 + Number(rest);
+  };
+  const trackName = () => page.locator('.hud-track').textContent();
+  const other = 'Meridian Loop';
+  const first = await trackName();
+  assert.notEqual(first, other);
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole('button', { name: other }).click();
+    await page.waitForTimeout(300);
+    assert.equal(await trackName(), other, 'nazwa toru nie zmieniła się');
+    assert.equal(await page.locator('.leaderboard-row').count(), 20, 'brak 20 bolidów po zmianie toru');
+    await page.getByRole('button', { name: first ?? '' }).click();
+    await page.waitForTimeout(300);
+    assert.equal(await trackName(), first, 'powrót na pierwszy tor nie działa');
+  }
+  // Po kilku przełączeniach stara pętla nie może zostać: w 1× zegar idzie w tempie czasu rzeczywistego.
+  const t0 = seconds(await clock());
+  const wall0 = Date.now();
+  await page.waitForTimeout(2000);
+  const simDelta = seconds(await clock()) - t0;
+  const wallDelta = (Date.now() - wall0) / 1000;
+  assert.ok(simDelta > 1.5 && simDelta < wallDelta * 1.3, `zegar po przełączeniach: ${simDelta.toFixed(2)} s sym. w ${wallDelta.toFixed(2)} s`);
+  await page.screenshot({ path: 'scripts/screenshot-track2.png' });
+
   assert.deepEqual(errors, []);
   console.log('E2E OK');
   await browser.close();

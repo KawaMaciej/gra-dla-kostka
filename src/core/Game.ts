@@ -134,6 +134,16 @@ export class Game {
     this.bus.emit('speedChanged', { speed });
   }
 
+  /**
+   * Zatrzymuje pętlę i zegar oraz odłącza render (przy zmianie toru, ETAP 6).
+   * Po wywołaniu obiektu nie wolno już używać; tworzy się nową instancję `Game`.
+   */
+  dispose(): void {
+    this.loop.stop();
+    this.clock.setPaused(true);
+    this.onFrame = null;
+  }
+
   restart(): void {
     this.loop.stop();
     this.clock.reset();

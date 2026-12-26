@@ -40,10 +40,12 @@ export class App {
   private centerPanel: HTMLElement;
 
   private camera: Camera;
-  private trackRenderer: TrackRenderer;
   private carRenderer: CarRenderer;
-  private game: Game;
-  private track: Track;
+  private game!: Game;
+  private track!: Track;
+  private trackRenderer!: TrackRenderer;
+  private trackIndex = 0;
+  private controls!: ControlsPanel;
 
   constructor() {
     const root = document.getElementById('app')!;
@@ -65,20 +67,35 @@ export class App {
     this.hud = new RaceHUD(this.layout.getTopBar());
     this.leaderboard = new Leaderboard(this.layout.getLeftPanel());
     this.driverPanel = new DriverPanel(this.layout.getRightPanel());
-    new ControlsPanel(this.layout.getBottomBar(), {
+    this.controls = new ControlsPanel(this.layout.getBottomBar(), {
       onPause:    () => this.game.pause(),
       onResume:   () => this.game.resume(),
       onSpeed:    (s) => this.game.setSpeed(s),
       onRestart:  () => this.game.restart(),
+      tracks:     TRACK_SVG_SOURCES.map((t) => ({ id: t.id, name: t.name })),
+      onTrack:    (i) => this.switchTrack(i),
     });
-
-    // Wczytaj tor
-    const result = buildTrack(TRACK_SVG_SOURCES[0]);
-    this.track = result.track;
 
     // Kamera i renderery — inicjalizowane z rozmiarami tymczasowymi,
     // ResizeObserver natychmiast wywoła onResize z prawdziwymi wymiarami.
     this.camera = new Camera();
+    this.carRenderer = new CarRenderer(this.ctx, this.camera);
+
+    this.loadTrack(0);
+
+    // Obserwuj zmiany rozmiaru centrum i dopasuj canvas
+    const ro = new ResizeObserver(() => this.onResize());
+    ro.observe(this.centerPanel);
+    this.onResize(); // natychmiast przy starcie
+
+    // Obsługa kliknięcia bolidu
+    this.canvas.addEventListener('click', (e) => this.onCanvasClick(e));
+  }
+
+  /** Wczytuje tor z `TRACK_SVG_SOURCES` i tworzy nową symulację (ETAP 6). */
+  private loadTrack(index: number): void {
+    this.trackIndex = index;
+    this.track = buildTrack(TRACK_SVG_SOURCES[index]).track;
 
     this.trackRenderer = new TrackRenderer({
       canvas: this.canvas,
@@ -88,19 +105,8 @@ export class App {
       offsetY: 0,
     });
 
-    this.carRenderer = new CarRenderer(this.ctx, this.camera);
-
-    // Game — symulacja
     this.game = new Game(this.track, DRIVERS, TEAMS);
     this.game.onFrame = (alpha) => this.render(alpha);
-
-    // Obserwuj zmiany rozmiaru centrum i dopasuj canvas
-    const ro = new ResizeObserver(() => this.onResize());
-    ro.observe(this.centerPanel);
-    this.onResize(); // natychmiast przy starcie
-
-    // Obsługa kliknięcia bolidu
-    this.canvas.addEventListener('click', (e) => this.onCanvasClick(e));
 
     // Log okrążeń w konsoli
     this.game.bus.on('lapCompleted', ({ driverId, lap, lapTime }) => {
@@ -108,7 +114,16 @@ export class App {
       if (driver) console.debug(`Lap ${lap} — ${driver.abbrev}: ${lapTime.toFixed(3)} s`);
     });
 
+    this.onResize();
     this.game.start();
+  }
+
+  /** Zmiana toru: zatrzymuje starą symulację i uruchamia nową na wybranym torze (ETAP 6). */
+  private switchTrack(index: number): void {
+    if (index === this.trackIndex) return;
+    this.game.dispose();
+    this.loadTrack(index);
+    this.controls.resetTransport();
   }
 
   // ── Resize ────────────────────────────────────────────────────────────────
