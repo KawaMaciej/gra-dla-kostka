@@ -30,6 +30,8 @@ import { clamp } from '../utils/MathUtils';
 import type { TrackPoint } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { PhysicsEngine } from '../physics/PhysicsEngine';
+import { DriverAI } from '../physics/DriverAI';
+import { resolveCollisions } from '../physics/CollisionSystem';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 import { Timing } from '../race/Timing';
@@ -45,9 +47,11 @@ export class Game {
   private track: Track;
   private driverMap: Map<string, Driver>;
   private teamMap: Map<string, Team>;
-  private frame: TrackFrame;
+    private frame: TrackFrame;
   private physics: PhysicsEngine;
   private timing: Timing;
+  /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
+  private ai: DriverAI;
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -59,8 +63,10 @@ export class Game {
 
     this.driverMap = new Map(drivers.map((d) => [d.id, d]));
     this.teamMap = new Map(teams.map((t) => [t.id, t]));
-    this.frame = new TrackFrame(track.geometry);
+        this.frame = new TrackFrame(track.geometry);
     this.physics = new PhysicsEngine(this.frame);
+    this.ai = new DriverAI(this.frame);
+    this.ai.registerDrivers(drivers);
 
     this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
     this.timing = new Timing(this._state.records, this.sectorCount);
@@ -124,12 +130,13 @@ export class Game {
   restart(): void {
     this.loop.stop();
     this.clock.reset();
-    this._state = makeRaceState(this.track.id, this.track.geometry.length, this.track.laps, this.sectorCount);
+        this._state = makeRaceState(this.track.id, this.track.geometry.length, this.track.laps, this.sectorCount);
     this.timing = new Timing(this._state.records, this.sectorCount);
     for (const driver of this.driverMap.values()) {
       this._state.cars.set(driver.id, makeCarState(driver.id, this.sectorCount));
     }
     this.physics = new PhysicsEngine(this.frame);
+    this.ai.reset();
     this.positionCarsOnGrid();
     this.bus.emit('raceRestarted', {});
     this.start();
@@ -190,7 +197,15 @@ export class Game {
   private tick(dt: number, simTime: number): void {
     if (this._state.phase !== 'racing') return;
 
-    this._state.raceTime = simTime;
+        this._state.raceTime = simTime;
+
+    const running = [...this._state.cars.values()].filter((c) => !c.retired && c.finishTime === null);
+
+    // ETAP 4: decyzje AI (wyprzedzanie/obrona/pamięć kontaktu) — raz na tik,
+    // na spójnym stanie wszystkich bolidów.
+    for (const car of running) {
+      this.ai.decide(car, running, simTime);
+    }
 
     // Kolejność wg klasyfikacji: lider przetwarzany pierwszy (flaga w szachownicę).
     for (const car of this.getCarsSortedByRank()) {
@@ -202,9 +217,19 @@ export class Game {
       this.tickCar(car, dt, simTime);
     }
 
-    this.updateRanks();
-    const running = [...this._state.cars.values()].some((c) => !c.retired && c.finishTime === null);
-    if (!running) this._state.phase = 'finished';
+    // ETAP 4: kolizje po ruchu wszystkich bolidów w tym tiku.
+    const contacts = resolveCollisions(running);
+    for (const c of contacts) {
+      const a = this._state.cars.get(c.aId)!;
+      const b = this._state.cars.get(c.bId)!;
+      this.ai.noteContact(c.aId, b.lateralOffset, a.lateralOffset, simTime);
+      this.ai.noteContact(c.bId, a.lateralOffset, b.lateralOffset, simTime);
+      this.bus.emit('carContact', { aId: c.aId, bId: c.bId, closingSpeed: c.closingSpeed });
+    }
+
+        this.updateRanks();
+    const anyRunning = [...this._state.cars.values()].some((c) => !c.retired && c.finishTime === null);
+    if (!anyRunning) this._state.phase = 'finished';
     this.bus.emit('tick', { dt, simTime });
   }
 
@@ -212,11 +237,13 @@ export class Game {
    * Jeden krok fizyki bolidu (ETAP 2): sterowanie → dynamika → rzut na tor.
    * Linia jazdy, prędkość i odchylenie boczne wynikają z sił opon i aerodynamiki.
    */
-  private tickCar(car: CarState, dt: number, simTime: number): void {
+    private tickCar(car: CarState, dt: number, simTime: number): void {
     const length = this.track.geometry.length;
     car.prevPosition.copy(car.position);
 
-    const result = this.physics.step(car, dt);
+    // ETAP 4: decyzja AI z tego tiku (wyprzedzanie/obrona/unik) jedzie do fizyki.
+    const decision = this.ai.getDecision(car.driverId);
+    const result = this.physics.step(car, dt, { decision });
     car.trackDistance = result.s;
 
     if (result.crossedLine) {

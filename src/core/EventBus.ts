@@ -71,6 +71,8 @@ export interface GameEvents extends EventMap {
   lapCompleted: { driverId: string; lap: number; lapTime: number; personalBest: boolean; raceBest: boolean };
   /** Kierowca przekroczył punkt sektora. */
   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
-  /** Wybrany kierowca zmienił się. */
+    /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };
+  /** Dwa bolidy się skontaktowały (ETAP 4). */
+  carContact: { aId: string; bId: string; closingSpeed: number };
 }

@@ -15,6 +15,7 @@ import type { CarState } from '../core/GameState';
 import { TrackFrame } from './TrackFrame';
 import { buildSpeedProfile, type ProfileDriverFactors } from './SpeedProfile';
 import { computeControl } from './DriverController';
+import type { AIDecision } from './DriverAI';
 import {
   makeVehicleParams,
   makeVehicleState,
@@ -58,6 +59,12 @@ export interface AttachOptions {
   factors: ProfileDriverFactors;
   /** Indywidualne przesunięcie linii kierowcy (m). */
   laneBias: number;
+}
+
+/** Opcjonalne wejście decyzji AI (ETAP 4) dla kroku fizyki. */
+export interface StepOptions {
+  /** Decyzja DriverAI dla tego bolidu w tym tiku. */
+  decision?: AIDecision;
 }
 
 export class PhysicsEngine {
@@ -111,8 +118,8 @@ export class PhysicsEngine {
     car.brake = 1;
   }
 
-  /** Krok fizyki dla jednego bolidu. Mutuje `car` i zwraca wynik ruchu. */
-  step(car: CarState, dt: number): PhysicsStepResult {
+    /** Krok fizyki dla jednego bolidu. Mutuje `car` i zwraca wynik ruchu. */
+  step(car: CarState, dt: number, options?: StepOptions): PhysicsStepResult {
     const rt = this.requireRuntime(car.driverId);
     const v = car.vehicle;
     const params = this.paramsFor(car, rt);
@@ -122,14 +129,21 @@ export class PhysicsEngine {
       gripCoefficient(rt.spec.baseGrip, car.tireTemp, car.tireWear) *
       (rt.offTrack ? OFF_TRACK_GRIP_FACTOR : 1);
 
+    // ETAP 4: decyzja AI przesuwa linię jazdy kierowcy.
+    const decision = options?.decision;
     const control = computeControl({
       vehicle: v,
       params,
       frame: this.frame,
       index: rt.index,
       profile: rt.profile,
-      laneBias: rt.laneBias,
+      laneBias: rt.laneBias + (decision?.laneAdjust ?? 0),
     });
+
+    // ETAP 4: limit prędkości z decyzji AI (following bolidu przed).
+    if (decision && Number.isFinite(decision.speedCap)) {
+      control.targetSpeed = Math.min(control.targetSpeed, decision.speedCap);
+    }
 
     const input: DriverInput = {
       throttle: control.throttle,

@@ -75,3 +75,26 @@ export const RACING_LINE_LOOKAHEAD_M = 30;
 
 /** Długość wygładzania linii wyścigowej (m) — zapobiega gwałtownym przeskokom przez szykany. */
 export const RACING_LINE_SMOOTH_M = 60;
+
+// ── ETAP 4: kolizje i wyprzedzanie ────────────────────────────────────────────
+
+/** Promień dysku kolizyjnego bolidu (m). Bolid F1: ~2 m szer. × 5,6 m dł. */
+export const CAR_RADIUS = 1.6;
+
+/** Współczynnik restytucji kontaktu (0 = perfectly inelastic, 1 = sprężysty). */
+export const COLLISION_RESTITUTION = 0.2;
+
+/** Tłumienie różnicy prędkości stycznej przy kontakcie (0..1). */
+export const COLLISION_FRICTION = 0.3;
+
+/** Maksymalne pozycyjne rozdzielenie bolidów w jednym kroku (m). */
+export const COLLISION_PUSH = 0.5;
+
+/** Dystans (m), z którego kierowca „widzi” bolid przed sobą. */
+export const OVERTAKE_LOOKAHEAD_M = 60;
+
+/** Prędkość zbliżenia (m/s) uznawana za kontakt / „bitwę” (do statystyk). */
+export const CONTACT_SPEED_THRESHOLD = 0.5;
+
+/** Jak długo (s) po kontakcie kierowca unika tej samej linii (anty-„zlepanie”). */
+export const AVOID_MEMORY_S = 3;
