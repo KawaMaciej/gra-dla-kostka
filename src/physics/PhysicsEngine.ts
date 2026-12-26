@@ -25,6 +25,7 @@ import {
   type VehicleState,
 } from './VehicleDynamics';
 import { gripCoefficient, updateTyreTemperature } from './TireModel';
+import { TYRE_COMPOUNDS } from './Tyres';
 import {
   BARRIER_MARGIN_M,
   FUEL_BURN_PER_METER,
@@ -103,8 +104,9 @@ export class PhysicsEngine {
   refreshProfile(car: CarState): void {
     const rt = this.requireRuntime(car.driverId);
     const params = this.paramsFor(car, rt);
-    const grip = gripCoefficient(rt.spec.baseGrip, car.tireTemp, car.tireWear);
-    rt.profile = buildSpeedProfile(this.frame, rt.spec, params.mass, grip, rt.factors);
+    const spec = this.specFor(car, rt);
+    const grip = gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound);
+    rt.profile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
   }
 
   /** Zatrzymuje bolid na miejscu (po mecie). */
@@ -128,7 +130,7 @@ export class PhysicsEngine {
     const frameLength = this.frame.length;
 
     const grip =
-      gripCoefficient(rt.spec.baseGrip, car.tireTemp, car.tireWear) *
+      gripCoefficient(this.specFor(car, rt).baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) *
       (rt.offTrack ? OFF_TRACK_GRIP_FACTOR : 1);
 
     // ETAP 4: decyzja AI przesuwa linię jazdy kierowcy.
@@ -190,7 +192,7 @@ export class PhysicsEngine {
     // Zużycie zasobów — proporcjonalne do przejechanej drogi i obciążenia opon.
     const distance = Math.max(0, deltaS);
     car.fuel = Math.max(0, car.fuel - distance * FUEL_BURN_PER_METER);
-    car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER);
+    car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER * TYRE_COMPOUNDS[car.tyreCompound].wearMul);
     car.tireTemp = updateTyreTemperature(car.tireTemp, avgFx, avgFy, car.speed, dt);
 
     return { s: proj.s, deltaS, crossedLine };
@@ -236,6 +238,20 @@ export class PhysicsEngine {
   }
 
   private paramsFor(car: CarState, rt: CarPhysics): VehicleParams {
-    return makeVehicleParams(rt.spec, car.fuel);
+    return makeVehicleParams(this.specFor(car, rt), car.fuel);
+  }
+
+  /**
+   * Specyfikacja bolidu z uwzględnieniem uszkodzeń (ETAP 5): przy stanie technicznym
+   * < 1 spada moc (do −15 %) i przyczepność bazowa (do −5 %).
+   */
+  private specFor(car: CarState, rt: CarPhysics): CarSpecification {
+    const tech = Math.min(1, Math.max(0, car.techCondition));
+    if (tech >= 1) return rt.spec;
+    return {
+      ...rt.spec,
+      power: rt.spec.power * (0.85 + 0.15 * tech),
+      baseGrip: rt.spec.baseGrip * (0.95 + 0.05 * tech),
+    };
   }
 }

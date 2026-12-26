@@ -11,6 +11,7 @@
 
 import { Vector2 } from '../utils/Vector2';
 import { makeVehicleState, type VehicleState } from '../physics/VehicleDynamics';
+import { STARTING_COMPOUND, type TyreCompound } from '../physics/Tyres';
 
 // ── Fazy wyścigu ─────────────────────────────────────────────────────────────
 
@@ -20,6 +21,9 @@ export type RacePhase =
   | 'racing'     // wyścig trwa
   | 'safety_car' // samochód bezpieczeństwa
   | 'finished';  // wyścig zakończony
+
+/** Faza pit stopu (ETAP 5): none → approach → stopping → done. */
+export type PitPhase = 'none' | 'approach' | 'stopping' | 'done';
 
 // ── Stan pojedynczego bolidu ──────────────────────────────────────────────────
 
@@ -72,6 +76,22 @@ export interface CarState {
   sectorStartTime: number;
   /** Indeks bieżącego sektora (0, 1, 2). */
   currentSector: number;
+
+  // Opony i pit stopy (ETAP 5)
+  /** Aktualna mieszanka. */
+  tyreCompound: TyreCompound;
+  /** Mieszanka, którą bolid założy w następnym pit stopie. */
+  nextCompound: TyreCompound;
+  /** Faza pit stopu. */
+  pitPhase: PitPhase;
+  /** Zaplanowany pit stop: po ukończeniu tylu okrążeń bolid zjeżdża (0 = bez pit stopu). */
+  pitStopAfterLap: number;
+  /** Pozostały czas postoju w boksie (s). */
+  pitStopTimer: number;
+  /** Liczba wykonanych pit stopów. */
+  pitStops: number;
+  /** Łączny czas postoju w boksie (s). */
+  pitStopTime: number;
 
   // Stan techniczny
   /** Zużycie opon 0..1 (0 = nowe). */
@@ -158,6 +178,13 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
     tireTemp: 80,
     fuel: 110,
     techCondition: 1,
+    tyreCompound: STARTING_COMPOUND,
+    nextCompound: STARTING_COMPOUND,
+    pitPhase: 'none',
+    pitStopAfterLap: 0,
+    pitStopTimer: 0,
+    pitStops: 0,
+    pitStopTime: 0,
     lateralOffset: 0,
     finishTime: null,
     retired: false,

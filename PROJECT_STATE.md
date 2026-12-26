@@ -198,7 +198,7 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
   Brak: CollisionSystem (ETAP 4), pełna skrzynia biegów.
 - **ETAP 3** (✅ zrobione, sesja 7): `race/` — klasyfikacja z dystansu, okrążenia,
   sektory, najlepsze czasy osobiste i rekordy wyścigu. Brak: wyświetlania sektorów w UI.
-- **ETAP 4** (🟡 w toku, sesja 8): `physics/DriverAI.ts`, `physics/CollisionSystem.ts` —
+- **ETAP 4** (✅ zrobione, sesja 8): `physics/DriverAI.ts`, `physics/CollisionSystem.ts` —
   wybór linii, regulator odstępu, wyprzedzanie/obrona, kolizje, banda toru.
 - **ETAP 5**: opony (SOFT/MED/HARD), temperatura, paliwo, uszkodzenia, pit stop.
 - **ETAP 6**: drugi tor w UI, wybór toru, testy, optymalizacja.
@@ -338,7 +338,7 @@ Znane ograniczenia:
 brak luk czasowych między bolidami; brak kolizji i wyprzedzania (ETAP 4).
 
 ---
-## 14. SESJA 8 — ETAP 4 (AI, kolizje) — W TOKU, POPRAWKI STABILNOŚCI
+## 14. SESJA 8 — ETAP 4 (AI, kolizje) — ZROBIONE, POPRAWKI STABILNOŚCI
 
 Szczegóły: `RAPORT_ETAP4.md`. Testy: `npm test` (49 testów), `npm run test:e2e`.
 
@@ -352,4 +352,20 @@ Zrobione:
 - Pełny wyścig na obu torach kończy się bez NaN, 20/20 na mecie, 0 bolidów poza torem.
 
 Znane ograniczenia: kolizje przybliżone (dyski, bez uszkodzeń), banda zamiast wypadnięcia.
+
+---
+## 15. SESJA 9 — ETAP 5 (opony, paliwo, uszkodzenia, pit stopy) — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP5.md`. Testy: `npm test` (63 testy), `npm run test:e2e`.
+
+Zrobione:
+- `physics/Tyres.ts`: mieszanki SOFT / MEDIUM / HARD (przyczepność, optimum i okno temperatur,
+  zużycie, klif). `gripCoefficient` przyjmuje mieszankę.
+- `race/PitStops.ts`: plan pit stopu, punkt boksu na prostej, zjazd z limitem 80 km/h,
+  postój 2,5 s, wymiana mieszanki, tankowanie.
+- Uszkodzenia po mocnych kontaktach (`Game.applyDamage`, stan techniczny ≥ 0,6), wpływ na moc
+  i przyczepność (`PhysicsEngine.specFor`).
+- Panel kierowcy: MIESZANKA i PIT STOP. Zdarzenie `pitStopCompleted`.
+
+Ograniczenia: pit lane bez osobnej trasy w SVG; jeden pit stop na bolid; brak naprawy uszkodzeń.
 

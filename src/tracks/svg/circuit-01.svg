@@ -7,8 +7,16 @@
     Ścieżka `center` jest zamkniętą pętlą (Z na końcu).
     unitsPerPixel = 1 → 1 jednostka SVG = 1 metr.
   -->
-  <path
+   <path
     data-role="center"
     d="M 200 140 L 702 140 A 100 100 0 0 1 802 240 L 802 399.65 A 60 60 0 0 1 742 459.65 L 482 459.65 A 80 80 0 0 0 448.19 467.15 L 393.81 492.5 A 80 80 0 0 1 360 500 L 160 500 A 60 60 0 0 1 100 440 L 100 240 A 100 100 0 0 1 200 140 Z"
   />
+  <!--
+    Pit lane: wjazd z prostej startowej przy x=250, bieg prosty na y=185
+    (45 m od linii toru), wyjazd z powrotem na tor przy x=650.
+    Łuki R45 — wejście/wyjście zawsze styczne do prostej.
+  -->
+  <path
+    data-role="pit"
+    d="M 250 140 A 45 45 0 0 1 29
 </svg>

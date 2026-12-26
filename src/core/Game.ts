@@ -35,6 +35,7 @@ import { resolveCollisions } from '../physics/CollisionSystem';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 import { Timing } from '../race/Timing';
+import { PitStopController, findStraightBox, planPitStop } from '../race/PitStops';
 import type { TimingEvent } from '../race/Timing';
 import { assignPositions } from '../race/Classification';
 
@@ -50,6 +51,7 @@ export class Game {
     private frame: TrackFrame;
   private physics: PhysicsEngine;
   private timing: Timing;
+  private pit: PitStopController;
   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
@@ -72,6 +74,7 @@ export class Game {
 
     this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
     this.timing = new Timing(this._state.records, this.sectorCount);
+    this.pit = new PitStopController(findStraightBox(this.frame), track.geometry.length);
 
     // Inicjalizacja stanów bolidów
     for (const driver of drivers) {
@@ -180,6 +183,10 @@ export class Game {
       car.prevPosition.set(px, py);
       car.trackDistance = targetDist;
       car.lateralOffset = side * laneOffset;
+      // Plan pit stopu (ETAP 5): po którym okrążeniu i na jaką mieszankę.
+      const plan = planPitStop(i, this._state.totalLaps);
+      car.pitStopAfterLap = plan.afterLap;
+      car.nextCompound = plan.compound;
       // Za linią startu: pierwsze przekroczenie zaczyna okrążenie 1, nie kończy go.
       car.lapsCompleted = -1;
       car.totalDistance = targetDist - length;
@@ -235,6 +242,9 @@ export class Game {
       this.ai.noteContact(c.aId, b.lateralOffset, a.lateralOffset, simTime);
       this.ai.noteContact(c.bId, a.lateralOffset, b.lateralOffset, simTime);
       this.bus.emit('carContact', { aId: c.aId, bId: c.bId, closingSpeed: c.closingSpeed });
+      // ETAP 5: mocne uderzenia uszkadzają bolid (stan techniczny).
+      this.applyDamage(a, c.closingSpeed);
+      this.applyDamage(b, c.closingSpeed);
     }
     this.activeContacts = activeNow;
 
@@ -248,12 +258,45 @@ export class Game {
    * Jeden krok fizyki bolidu (ETAP 2): sterowanie → dynamika → rzut na tor.
    * Linia jazdy, prędkość i odchylenie boczne wynikają z sił opon i aerodynamiki.
    */
-    private tickCar(car: CarState, dt: number, simTime: number): void {
+    /** Uszkodzenie po mocnym kontakcie: powyżej 3 m/s zbliżania, nie niżej niż MIN_TECH. */
+  private applyDamage(car: CarState, closingSpeed: number): void {
+    const excess = closingSpeed - DAMAGE_THRESHOLD_MS;
+    if (excess <= 0) return;
+    car.techCondition = Math.max(MIN_TECH_CONDITION, car.techCondition - DAMAGE_PER_MS * excess);
+  }
+
+  private tickCar(car: CarState, dt: number, simTime: number): void {
     const length = this.track.geometry.length;
     car.prevPosition.copy(car.position);
 
     // ETAP 4: decyzja AI z tego tiku (wyprzedzanie/obrona/unik) jedzie do fizyki.
-    const decision = this.ai.getDecision(car.driverId);
+    // ETAP 5: pit stop — faza zjazdu i limit pit lane łączą się z decyzją AI.
+    const remaining = Math.max(0, this._state.totalLaps - Math.max(0, car.lapsCompleted));
+    const finishedStop = this.pit.update(car, dt, car.speed, remaining);
+    if (finishedStop) {
+      this.physics.refreshProfile(car);
+      this.bus.emit('pitStopCompleted', {
+        driverId: car.driverId,
+        lap: Math.max(0, car.lapsCompleted),
+        compound: car.tyreCompound,
+      });
+    }
+    if (car.pitPhase === 'stopping') {
+      // Postój w boksie: fizyka wstrzymana, czas biegnie.
+      this.physics.halt(car);
+      car.totalDistance = car.lapsCompleted * length + car.trackDistance;
+      car.currentLapTime = (car.finishTime ?? simTime) - car.lapStartTime;
+      return;
+    }
+
+    const ai = this.ai.getDecision(car.driverId);
+    const pitCap = this.pit.speedCap(car);
+    const decision = {
+      mode: ai?.mode ?? 'normal',
+      targetId: ai?.targetId ?? null,
+      laneAdjust: ai?.laneAdjust ?? 0,
+      speedCap: Math.min(ai?.speedCap ?? Infinity, pitCap),
+    } as const;
     const result = this.physics.step(car, dt, { decision });
     car.trackDistance = result.s;
 
@@ -382,6 +425,10 @@ function sampleAtDistance(points: TrackPoint[], targetDist: number): TrackPoint 
  * bolidy przy granicy przyczepności tracą panowanie (patrz RAPORT_ETAP2.md).
  */
 const CORNER_MARGIN_BASE = 0.6;
+/** Uszkodzenia (ETAP 5): próg zbliżania (m/s), utrata stanu tech. na m/s ponad progiem, minimum. */
+const DAMAGE_THRESHOLD_MS = 6;
+const DAMAGE_PER_MS = 0.0008;
+const MIN_TECH_CONDITION = 0.6;
 const CORNER_MARGIN_SKILL = 0.1;
 
 /** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */

@@ -53,8 +53,6 @@ export const TIRE_WEAR_PER_METER = 0.000012;
 export const AMBIENT_TEMP = 35;
 
 /** Optymalna temperatura opon (°C) i szerokość okna pracy. */
-export const TIRE_TEMP_OPTIMUM = 90;
-export const TIRE_TEMP_WINDOW = 30;
 
 /** Nagrzewanie opon: moc (W) ≈ (|Fy|+|Fx|) · v · HEAT_COEF. */
 export const TIRE_HEAT_COEF = 0.000015;

@@ -70,6 +70,8 @@ export interface GameEvents extends EventMap {
   /** Kierowca przekroczył linię start/meta. */
   lapCompleted: { driverId: string; lap: number; lapTime: number; personalBest: boolean; raceBest: boolean };
   /** Kierowca przekroczył punkt sektora. */
+  /** Bolid zakończył postój w boksie (ETAP 5). */
+  pitStopCompleted: { driverId: string; lap: number; compound: import('../physics/Tyres').TyreCompound };
   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
     /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };

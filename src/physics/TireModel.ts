@@ -11,16 +11,27 @@ import {
   AMBIENT_TEMP,
   TIRE_COOL_COEF,
   TIRE_HEAT_COEF,
-  TIRE_TEMP_OPTIMUM,
-  TIRE_TEMP_WINDOW,
 } from './constants';
+import { TYRE_COMPOUNDS, type TyreCompound } from './Tyres';
 
-/** Współczynnik przyczepności opony w danym stanie. */
-export function gripCoefficient(baseGrip: number, tireTemp: number, wear: number): number {
-  const deviation = (tireTemp - TIRE_TEMP_OPTIMUM) / TIRE_TEMP_WINDOW;
+/**
+ * Współczynnik przyczepności opony w danym stanie (ETAP 5: zależny od mieszanki).
+ * Temperatura: poza oknem mieszanki przyczepność spada do −30 %.
+ * Zużycie: do −25 %, a powyżej klifu mieszanki dodatkowo do −15 %.
+ */
+export function gripCoefficient(
+  baseGrip: number,
+  tireTemp: number,
+  wear: number,
+  compound: TyreCompound = 'MEDIUM',
+): number {
+  const c = TYRE_COMPOUNDS[compound];
+  const deviation = (tireTemp - c.optTemp) / c.tempWindow;
   const tempFactor = 1 - 0.3 * Math.min(1, deviation * deviation);
-  const wearFactor = 1 - 0.25 * clamp(wear, 0, 1);
-  return baseGrip * tempFactor * wearFactor;
+  const w = clamp(wear, 0, 1);
+  const cliff = w > c.cliffWear ? 0.15 * (w - c.cliffWear) / (1 - c.cliffWear) : 0;
+  const wearFactor = 1 - 0.25 * w - cliff;
+  return baseGrip * c.gripMul * tempFactor * wearFactor;
 }
 
 /** Siła boczna opony (N); przeciwna do kąta poślizgu, nasycona na `maxForce`. */

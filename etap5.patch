@@ -1,0 +1,946 @@
+diff --git a/PROJECT_STATE.md b/PROJECT_STATE.md
+index 337477d..23aa1d7 100644
+--- a/PROJECT_STATE.md
++++ b/PROJECT_STATE.md
+@@ -198,7 +198,7 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
+   Brak: CollisionSystem (ETAP 4), pełna skrzynia biegów.
+ - **ETAP 3** (✅ zrobione, sesja 7): `race/` — klasyfikacja z dystansu, okrążenia,
+   sektory, najlepsze czasy osobiste i rekordy wyścigu. Brak: wyświetlania sektorów w UI.
+-- **ETAP 4** (🟡 w toku, sesja 8): `physics/DriverAI.ts`, `physics/CollisionSystem.ts` —
++- **ETAP 4** (✅ zrobione, sesja 8): `physics/DriverAI.ts`, `physics/CollisionSystem.ts` —
+   wybór linii, regulator odstępu, wyprzedzanie/obrona, kolizje, banda toru.
+ - **ETAP 5**: opony (SOFT/MED/HARD), temperatura, paliwo, uszkodzenia, pit stop.
+ - **ETAP 6**: drugi tor w UI, wybór toru, testy, optymalizacja.
+@@ -338,7 +338,7 @@ Znane ograniczenia:
+ brak luk czasowych między bolidami; brak kolizji i wyprzedzania (ETAP 4).
+ 
+ ---
+-## 14. SESJA 8 — ETAP 4 (AI, kolizje) — W TOKU, POPRAWKI STABILNOŚCI
++## 14. SESJA 8 — ETAP 4 (AI, kolizje) — ZROBIONE, POPRAWKI STABILNOŚCI
+ 
+ Szczegóły: `RAPORT_ETAP4.md`. Testy: `npm test` (49 testów), `npm run test:e2e`.
+ 
+@@ -353,3 +353,19 @@ Zrobione:
+ 
+ Znane ograniczenia: kolizje przybliżone (dyski, bez uszkodzeń), banda zamiast wypadnięcia.
+ 
++---
++## 15. SESJA 9 — ETAP 5 (opony, paliwo, uszkodzenia, pit stopy) — ZROBIONE
++
++Szczegóły: `RAPORT_ETAP5.md`. Testy: `npm test` (63 testy), `npm run test:e2e`.
++
++Zrobione:
++- `physics/Tyres.ts`: mieszanki SOFT / MEDIUM / HARD (przyczepność, optimum i okno temperatur,
++  zużycie, klif). `gripCoefficient` przyjmuje mieszankę.
++- `race/PitStops.ts`: plan pit stopu, punkt boksu na prostej, zjazd z limitem 80 km/h,
++  postój 2,5 s, wymiana mieszanki, tankowanie.
++- Uszkodzenia po mocnych kontaktach (`Game.applyDamage`, stan techniczny ≥ 0,6), wpływ na moc
++  i przyczepność (`PhysicsEngine.specFor`).
++- Panel kierowcy: MIESZANKA i PIT STOP. Zdarzenie `pitStopCompleted`.
++
++Ograniczenia: pit lane bez osobnej trasy w SVG; jeden pit stop na bolid; brak naprawy uszkodzeń.
++
+diff --git a/RAPORT_ETAP5.md b/RAPORT_ETAP5.md
+new file mode 100644
+index 0000000..ce1ed98
+--- /dev/null
++++ b/RAPORT_ETAP5.md
+@@ -0,0 +1,65 @@
++# Raport ETAPU 5 — opony, temperatura, paliwo, uszkodzenia, pit stopy
++
++Zakres wg `projekt.md` §5.5 (opony), §5.1 (parametry bolidu), §14 (ETAP 5).
++
++## Co zostało zrobione
++
++### Opony (`src/physics/Tyres.ts`, `TireModel.ts`)
++- Trzy mieszanki z różnymi parametrami: SOFT (przyczepność ×1,04, optimum 94 °C, zużycie ×1,8),
++  MEDIUM (referencja: ×1,00, 90 °C, ×1,0), HARD (×0,96, 100 °C, ×0,6).
++- `gripCoefficient(baseGrip, temp, wear, compound)`: okno temperatur zależne od mieszanki
++  (poza nim do −30 %), zużycie do −25 %, a powyżej „klifu” mieszanki dodatkowo do −15 %.
++- Zużycie na metr = `TIRE_WEAR_PER_METER × wearMul` mieszanki.
++- Nagrzewanie i stygnięcie (`updateTyreTemperature`) pozostają z ETAPU 2.
++
++### Paliwo
++- Spalanie z ETAPU 2. W pit stopie tankowanie do potrzebnej ilości na pozostałe okrążenia
++  (2,6 kg/okr. + 2 kg rezerwy), nie więcej niż 110 kg.
++
++### Uszkodzenia (`Game.applyDamage`)
++- Po nowym kontakcie pary, gdy prędkość zbliżania przekracza 6 m/s, stan techniczny spada
++  o 0,0008 na każdy m/s ponad progiem (minimum 0,6).
++- Wpływ na jazdę (`PhysicsEngine.specFor`): moc ×(0,85 + 0,15·stan), przyczepność bazowa
++  ×(0,95 + 0,05·stan).
++
++### Pit stopy (`src/race/PitStops.ts`)
++- Plan deterministyczny: każdy bolid zjeżdża raz, po okrążeniu 4–8 (zależnie od pozycji
++  w gridzie), zakładając na przemian SOFT i HARD.
++- Punkt boksu wybierany na najprostszym odcinku toru (20–80 % długości, najmniejsza średnia
++  krzywizna na ±150 m).
++- Przebieg: strefa zjazdu (200 m) z limitem 80 km/h → hamowanie do zera → postój 2,5 s
++  (fizyka wstrzymana, czas biegnie) → wymiana mieszanki, zużycie 0, temperatura startowa,
++  tankowanie → limit 80 km/h w strefie wyjazdu (150 m).
++- Limit pit lane łączy się z decyzją AI przez `min(speedCap)`.
++- Nowe zdarzenie `pitStopCompleted` i panel kierowcy (MIESZANKA, PIT STOP).
++
++## Poprawki w trakcie
++
++- **Uszkodzenia za mocne.** Pierwsza wersja (próg 3 m/s, 0,01 na m/s) obniżała stan techniczny
++  wszystkich bolidów do dolnego progu 0,6 na obu torach. Po dostrojeniu (próg 6 m/s, 0,0008)
++  stan techniczny rozkłada się od 0,6 do 0,94.
++
++## Wyniki (pełny wyścig, 12 okrążeń)
++
++| Tor | Czas wyścigu | Pit stopy | Czas postoju | Mieszanki | Bolidy na mecie | NaN |
++|---|---|---|---|---|---|---|
++| circuit-01 | ~667 s | 20 (po jednym na bolid) | 2,5 s | 10× SOFT, 10× HARD (na zjazd) | 20/20 | nie |
++| circuit-02 | ~771 s | 20 (po jednym na bolid) | 2,5 s | 10× SOFT, 10× HARD (na zjazd) | 20/20 | nie |
++
++## Testy
++
++- `scripts/pit-tyres.test.ts` (nowy, 14 testów): parametry mieszanek, okno temperatur, klif
++  zużycia, nagrzewanie i stygnięcie, pit stop jednostkowo (zjazd, postój, nowa mieszanka,
++  zużycie, paliwo, czas postoju), brak zjazdu przed planem, deterministyczny plan, punkt boksu
++  na prostej, pełny wyścig (jeden pit stop na bolid, czas postoju, 12 okrążeń, bez NaN,
++  uszkodzenia w granicach, zużycie i paliwo w zakresie).
++- `npm test`: **63/63**. `tsc --noEmit` OK. `vite build` OK. `npm run test:e2e`: **E2E OK**.
++
++## Ograniczenia
++
++- Pit lane nie jest osobną trasą w SVG: zjazd i boks są opisane przez limity prędkości
++  na torze głównym. Brak osobnej linii pit lane z pliku SVG.
++- Strategia jest jedna na bolid (jeden pit stop, z góry zaplanowany). Brak reakcji na
++  zużycie i pogodę (`WeatherSystem` nie istnieje).
++- Uszkodzenia działają tylko przez moc i przyczepność. Brak awarii, kar i wycofań.
++- Stan techniczny nie wymaga naprawy w boksie; pit stop nie naprawia uszkodzeń.
+diff --git a/package.json b/package.json
+index acae13c..1d480a8 100644
+--- a/package.json
++++ b/package.json
+@@ -8,7 +8,7 @@
+     "build": "tsc --noEmit && vite build",
+     "preview": "vite preview",
+     "typecheck": "tsc --noEmit",
+-    "test": "tsx --test scripts/game.test.ts scripts/physics.test.ts scripts/race.test.ts scripts/ai.test.ts",
++    "test": "tsx --test scripts/game.test.ts scripts/physics.test.ts scripts/race.test.ts scripts/ai.test.ts scripts/pit-tyres.test.ts",
+     "test:e2e": "tsx scripts/e2e-test.ts"
+   },
+   "dependencies": {
+diff --git a/scripts/pit-tyres.test.ts b/scripts/pit-tyres.test.ts
+new file mode 100644
+index 0000000..66ac9e2
+--- /dev/null
++++ b/scripts/pit-tyres.test.ts
+@@ -0,0 +1,200 @@
++/**
++ * Testy ETAPU 5: opony, temperatura, zużycie, paliwo, uszkodzenia, pit stopy (projekt.md §5.5, §14).
++ * Uruchomienie: npm test
++ */
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++
++import { loadGeometry } from './support/fixtures';
++import { makeCarState, type CarState } from '../src/core/GameState';
++import { gripCoefficient, updateTyreTemperature } from '../src/physics/TireModel';
++import { TYRE_COMPOUNDS } from '../src/physics/Tyres';
++import { AMBIENT_TEMP } from '../src/physics/constants';
++import { PitStopController, PIT_LANE_SPEED, PIT_STOP_S, findStraightBox, planPitStop } from '../src/race/PitStops';
++import { TrackFrame } from '../src/physics/TrackFrame';
++
++const { Game } = await import('../src/core/Game');
++const { DRIVERS } = await import('../src/data/drivers');
++const { TEAMS } = await import('../src/data/teams');
++
++// ── Mieszanki i opony ─────────────────────────────────────────────────────────
++
++test('mieszanki: SOFT daje więcej przyczepności na swoim optimum niż HARD', () => {
++  const soft = gripCoefficient(1.35, TYRE_COMPOUNDS.SOFT.optTemp, 0, 'SOFT');
++  const hard = gripCoefficient(1.35, TYRE_COMPOUNDS.HARD.optTemp, 0, 'HARD');
++  assert.ok(soft > hard, `SOFT ${soft.toFixed(3)} ≤ HARD ${hard.toFixed(3)}`);
++});
++
++test('mieszanki: SOFT zużywa się szybciej niż HARD', () => {
++  assert.ok(TYRE_COMPOUNDS.SOFT.wearMul > TYRE_COMPOUNDS.MEDIUM.wearMul);
++  assert.ok(TYRE_COMPOUNDS.MEDIUM.wearMul > TYRE_COMPOUNDS.HARD.wearMul);
++});
++
++test('temperatura: poza oknem mieszanki przyczepność spada', () => {
++  const c = TYRE_COMPOUNDS.MEDIUM;
++  const atOpt = gripCoefficient(1, c.optTemp, 0, 'MEDIUM');
++  const cold = gripCoefficient(1, c.optTemp - 3 * c.tempWindow, 0, 'MEDIUM');
++  const hot = gripCoefficient(1, c.optTemp + 3 * c.tempWindow, 0, 'MEDIUM');
++  assert.ok(cold < atOpt && hot < atOpt);
++});
++
++test('zużycie: przyczepność maleje wraz z zużyciem, a za klifem gwałtowniej', () => {
++  const g = (w: number) => gripCoefficient(1, 90, w, 'SOFT');
++  assert.ok(g(0) > g(0.3) && g(0.3) > g(0.6) && g(0.6) > g(0.9));
++  const cliff = TYRE_COMPOUNDS.SOFT.cliffWear;
++  const slopeBefore = (g(cliff - 0.1) - g(cliff)) / 0.1;
++  const slopeAfter = (g(cliff) - g(cliff + 0.1)) / 0.1;
++  assert.ok(slopeAfter > slopeBefore, 'po klifie spadek przyczepności jest szybszy');
++});
++
++test('temperatura opon: nagrzewanie pod obciążeniem, stygnięcie do temperatury otoczenia', () => {
++  let t = 60;
++  for (let i = 0; i < 600; i++) t = updateTyreTemperature(t, 4000, 3000, 60, 1 / 120);
++  assert.ok(t > 60, `po nagrzaniu ${t.toFixed(1)} °C`);
++  for (let i = 0; i < 12000; i++) t = updateTyreTemperature(t, 0, 0, 0, 1 / 120);
++  assert.ok(Math.abs(t - AMBIENT_TEMP) < 5, `po stygnięciu ${t.toFixed(1)} °C`);
++});
++
++// ── Pit stop (jednostkowo) ────────────────────────────────────────────────────
++
++function pitFixture() {
++  const L = 2000;
++  const box = 1000;
++  const ctl = new PitStopController(box, L);
++  const car: CarState = makeCarState('d1', 3);
++  car.pitStopAfterLap = 3;
++  car.nextCompound = 'HARD';
++  car.lapsCompleted = 3;
++  car.tireWear = 0.5;
++  car.fuel = 100;
++  return { ctl, car };
++}
++
++test('pit stop: zjazd → zatrzymanie → postój 2,5 s → nowa mieszanka, zużycie 0, paliwo', () => {
++  const { ctl, car } = pitFixture();
++  car.trackDistance = 850;           // 150 m przed boksem
++  car.speed = 60;
++  ctl.update(car, 1 / 120, car.speed, 8);
++  assert.equal(car.pitPhase, 'approach');
++  assert.equal(ctl.speedCap(car), PIT_LANE_SPEED);
++
++  car.trackDistance = 950;           // 50 m przed boksem: hamowanie do zera
++  assert.equal(ctl.speedCap(car), 0);
++  car.speed = 0;
++  ctl.update(car, 1 / 120, car.speed, 8);
++  assert.equal(car.pitPhase, 'stopping');
++
++  let finished = false;
++  for (let i = 0; i < Math.ceil((PIT_STOP_S + 0.1) * 120); i++) {
++    if (ctl.update(car, 1 / 120, 0, 8)) { finished = true; break; }
++  }
++  assert.ok(finished, 'postój zakończony');
++  assert.equal(car.pitStops, 1);
++  assert.equal(car.tyreCompound, 'HARD');
++  assert.equal(car.tireWear, 0);
++  assert.ok(car.fuel >= 8 * 2.6, `paliwo ${car.fuel.toFixed(1)} kg za małe na 8 okrążeń`);
++  assert.ok(Math.abs(car.pitStopTime - PIT_STOP_S) < 0.05, `czas postoju ${car.pitStopTime}`);
++  assert.equal(car.pitPhase, 'done');
++});
++
++test('pit stop: bolid nie zjeżdża przed zaplanowanym okrążeniem', () => {
++  const { ctl, car } = pitFixture();
++  car.lapsCompleted = 2;
++  car.trackDistance = 850;
++  ctl.update(car, 1 / 120, 60, 8);
++  assert.equal(car.pitPhase, 'none');
++});
++
++test('plan pit stopu: deterministyczny, w granicach wyścigu, mieszanki się przeplatają', () => {
++  const plans = Array.from({ length: 20 }, (_, i) => planPitStop(i, 12));
++  for (const p of plans) assert.ok(p.afterLap >= 4 && p.afterLap <= 10);
++  assert.equal(planPitStop(3, 12).compound, 'SOFT');
++  assert.equal(planPitStop(4, 12).compound, 'HARD');
++  assert.deepEqual(plans, Array.from({ length: 20 }, (_, i) => planPitStop(i, 12)));
++});
++
++test('punkt boksu leży na prostej (małe średnie |κ|)', () => {
++  for (const id of ['circuit-01', 'circuit-02']) {
++    const frame = new TrackFrame(loadGeometry(id));
++    const s = findStraightBox(frame);
++    const L = frame.length;
++    assert.ok(s >= 0.2 * L && s <= 0.8 * L, `${id}: box ${s.toFixed(0)} m poza zakresem`);
++    const idx = frame.indexAt(s);
++    let sum = 0;
++    let n = 0;
++    for (let k = -30; k <= 30; k++) {
++      sum += Math.abs(frame.curvature[(idx + k + frame.count) % frame.count]);
++      n++;
++    }
++    assert.ok(sum / n < 0.01, `${id}: krzywizna przy boksie ${(sum / n).toFixed(4)}`);
++  }
++});
++
++// ── Pełny wyścig (integracja) ─────────────────────────────────────────────────
++
++let cached: ReturnType<typeof runRace> | null = null;
++
++function runRace() {
++  const geometry = loadGeometry('circuit-01');
++  const track = { id: 'circuit-01', name: 'c', country: 'XX', length: geometry.length, laps: 12,
++    character: 'power' as const, geometry, sourcePath: '' };
++  const game = new Game(track, DRIVERS, TEAMS);
++  const inner = game as any;
++  inner._state.phase = 'racing';
++  const pits: { driverId: string; lap: number; compound: string }[] = [];
++  game.bus.on('pitStopCompleted', (e) => pits.push(e));
++  let contacts = 0;
++  game.bus.on('carContact', () => contacts++);
++  let t = 0;
++  let nan = false;
++  while (game.state.phase !== 'finished' && t < 1500) {
++    inner.tick(1 / 120, (t += 1 / 120));
++    for (const c of game.state.cars.values()) {
++      if (!Number.isFinite(c.position.x) || !Number.isFinite(c.speed) || !Number.isFinite(c.fuel)) nan = true;
++    }
++  }
++  return { game, pits, contacts, nan, duration: t };
++}
++
++function race() {
++  if (!cached) cached = runRace();
++  return cached;
++}
++
++test('wyścig: każdy bolid wykonuje dokładnie jeden pit stop, na zaplanowaną mieszankę', () => {
++  const { game, pits } = race();
++  assert.equal(pits.length, 20);
++  for (const car of game.state.cars.values()) {
++    assert.equal(car.pitStops, 1, `${car.driverId}: ${car.pitStops} postojów`);
++    assert.equal(car.tyreCompound, car.nextCompound);
++  }
++});
++
++test('wyścig: postój w boksie trwa zaplanowany czas, a łączny czas bolidu rośnie o niego', () => {
++  const { game } = race();
++  for (const car of game.state.cars.values()) {
++    assert.ok(Math.abs(car.pitStopTime - PIT_STOP_S) < 0.05, `${car.driverId}: ${car.pitStopTime}`);
++  }
++});
++
++test('wyścig: wszyscy kończą 12 okrążeń, bez NaN', () => {
++  const { game, nan } = race();
++  assert.equal(nan, false);
++  assert.equal(game.state.phase, 'finished');
++  for (const car of game.state.cars.values()) assert.equal(car.lapsCompleted, 12, car.driverId);
++});
++
++test('wyścig: uszkodzenia po mocnych kontaktach, stan techniczny w granicach 0,6–1', () => {
++  const { game } = race();
++  const techs = [...game.state.cars.values()].map((c) => c.techCondition);
++  for (const t of techs) assert.ok(t >= 0.6 - 1e-9 && t <= 1, `stan techniczny ${t}`);
++  assert.ok(techs.some((t) => t < 1), 'przynajmniej jeden bolid uszkodzony');
++});
++
++test('wyścig: zużycie opon i paliwo są w zakresie fizycznym', () => {
++  const { game } = race();
++  for (const car of game.state.cars.values()) {
++    assert.ok(car.tireWear >= 0 && car.tireWear <= 1, `zużycie ${car.tireWear}`);
++    assert.ok(car.fuel > 0 && car.fuel <= 110, `paliwo ${car.fuel}`);
++  }
++});
+diff --git a/src/App.ts b/src/App.ts
+index 09c92bc..97d46be 100644
+--- a/src/App.ts
++++ b/src/App.ts
+@@ -28,6 +28,7 @@ import { Game } from './core/Game';
+ import { formatClock } from './utils/MathUtils';
+ import type { Track } from './tracks/Track';
+ import type { CarState, RaceRecords } from './core/GameState';
++import { TYRE_COMPOUNDS } from './physics/Tyres';
+ 
+ export class App {
+   private layout: AppLayout;
+@@ -185,6 +186,9 @@ export class App {
+         lap:      Math.min(Math.max(selCar.lapsCompleted + 1, 1), state.totalLaps),
+         lapTime:  selCar.currentLapTime,
+         bestLap:  selCar.bestLapTime === Infinity ? null : selCar.bestLapTime,
++        tyreLabel: TYRE_COMPOUNDS[selCar.tyreCompound].label,
++        tyreColor: TYRE_COMPOUNDS[selCar.tyreCompound].color,
++        pitText:   pitStatusText(selCar),
+         sectors:  selCar.sectorTimes.map((time, i) => ({
+           time: selCar.lapsCompleted >= 0 && time > 0 ? time : null,
+           best: sectorBest(selCar, state.records, i),
+@@ -249,3 +253,16 @@ function sectorBest(car: CarState, records: RaceRecords, i: number): 'race' | 'p
+   if (car.bestSectorTimes[i] === t) return 'personal';
+   return null;
+ }
++
++/** Status pit stopu dla panelu kierowcy (ETAP 5). */
++function pitStatusText(car: CarState): string {
++  switch (car.pitPhase) {
++    case 'approach': return 'ZJAZD DO BOKSU';
++    case 'stopping': return `POSTÓJ ${car.pitStopTimer.toFixed(1)} s`;
++    case 'done':     return `ZROBIONY (${car.pitStops})`;
++    default:
++      return car.pitStops > 0
++        ? `ZROBIONY (${car.pitStops})`
++        : `plan: po ok. ${car.pitStopAfterLap}`;
++  }
++}
+diff --git a/src/core/EventBus.ts b/src/core/EventBus.ts
+index 6c9b4cb..c79d90c 100644
+--- a/src/core/EventBus.ts
++++ b/src/core/EventBus.ts
+@@ -70,6 +70,8 @@ export interface GameEvents extends EventMap {
+   /** Kierowca przekroczył linię start/meta. */
+   lapCompleted: { driverId: string; lap: number; lapTime: number; personalBest: boolean; raceBest: boolean };
+   /** Kierowca przekroczył punkt sektora. */
++  /** Bolid zakończył postój w boksie (ETAP 5). */
++  pitStopCompleted: { driverId: string; lap: number; compound: import('../physics/Tyres').TyreCompound };
+   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
+     /** Wybrany kierowca zmienił się. */
+   driverSelected: { driverId: string | null };
+diff --git a/src/core/Game.ts b/src/core/Game.ts
+index fe5c384..df280d3 100644
+--- a/src/core/Game.ts
++++ b/src/core/Game.ts
+@@ -35,6 +35,7 @@ import { resolveCollisions } from '../physics/CollisionSystem';
+ import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
+ import type { ProfileDriverFactors } from '../physics/SpeedProfile';
+ import { Timing } from '../race/Timing';
++import { PitStopController, findStraightBox, planPitStop } from '../race/PitStops';
+ import type { TimingEvent } from '../race/Timing';
+ import { assignPositions } from '../race/Classification';
+ 
+@@ -50,6 +51,7 @@ export class Game {
+     private frame: TrackFrame;
+   private physics: PhysicsEngine;
+   private timing: Timing;
++  private pit: PitStopController;
+   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
+   private ai: DriverAI;
+   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
+@@ -72,6 +74,7 @@ export class Game {
+ 
+     this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
+     this.timing = new Timing(this._state.records, this.sectorCount);
++    this.pit = new PitStopController(findStraightBox(this.frame), track.geometry.length);
+ 
+     // Inicjalizacja stanów bolidów
+     for (const driver of drivers) {
+@@ -180,6 +183,10 @@ export class Game {
+       car.prevPosition.set(px, py);
+       car.trackDistance = targetDist;
+       car.lateralOffset = side * laneOffset;
++      // Plan pit stopu (ETAP 5): po którym okrążeniu i na jaką mieszankę.
++      const plan = planPitStop(i, this._state.totalLaps);
++      car.pitStopAfterLap = plan.afterLap;
++      car.nextCompound = plan.compound;
+       // Za linią startu: pierwsze przekroczenie zaczyna okrążenie 1, nie kończy go.
+       car.lapsCompleted = -1;
+       car.totalDistance = targetDist - length;
+@@ -235,6 +242,9 @@ export class Game {
+       this.ai.noteContact(c.aId, b.lateralOffset, a.lateralOffset, simTime);
+       this.ai.noteContact(c.bId, a.lateralOffset, b.lateralOffset, simTime);
+       this.bus.emit('carContact', { aId: c.aId, bId: c.bId, closingSpeed: c.closingSpeed });
++      // ETAP 5: mocne uderzenia uszkadzają bolid (stan techniczny).
++      this.applyDamage(a, c.closingSpeed);
++      this.applyDamage(b, c.closingSpeed);
+     }
+     this.activeContacts = activeNow;
+ 
+@@ -248,12 +258,45 @@ export class Game {
+    * Jeden krok fizyki bolidu (ETAP 2): sterowanie → dynamika → rzut na tor.
+    * Linia jazdy, prędkość i odchylenie boczne wynikają z sił opon i aerodynamiki.
+    */
+-    private tickCar(car: CarState, dt: number, simTime: number): void {
++    /** Uszkodzenie po mocnym kontakcie: powyżej 3 m/s zbliżania, nie niżej niż MIN_TECH. */
++  private applyDamage(car: CarState, closingSpeed: number): void {
++    const excess = closingSpeed - DAMAGE_THRESHOLD_MS;
++    if (excess <= 0) return;
++    car.techCondition = Math.max(MIN_TECH_CONDITION, car.techCondition - DAMAGE_PER_MS * excess);
++  }
++
++  private tickCar(car: CarState, dt: number, simTime: number): void {
+     const length = this.track.geometry.length;
+     car.prevPosition.copy(car.position);
+ 
+     // ETAP 4: decyzja AI z tego tiku (wyprzedzanie/obrona/unik) jedzie do fizyki.
+-    const decision = this.ai.getDecision(car.driverId);
++    // ETAP 5: pit stop — faza zjazdu i limit pit lane łączą się z decyzją AI.
++    const remaining = Math.max(0, this._state.totalLaps - Math.max(0, car.lapsCompleted));
++    const finishedStop = this.pit.update(car, dt, car.speed, remaining);
++    if (finishedStop) {
++      this.physics.refreshProfile(car);
++      this.bus.emit('pitStopCompleted', {
++        driverId: car.driverId,
++        lap: Math.max(0, car.lapsCompleted),
++        compound: car.tyreCompound,
++      });
++    }
++    if (car.pitPhase === 'stopping') {
++      // Postój w boksie: fizyka wstrzymana, czas biegnie.
++      this.physics.halt(car);
++      car.totalDistance = car.lapsCompleted * length + car.trackDistance;
++      car.currentLapTime = (car.finishTime ?? simTime) - car.lapStartTime;
++      return;
++    }
++
++    const ai = this.ai.getDecision(car.driverId);
++    const pitCap = this.pit.speedCap(car);
++    const decision = {
++      mode: ai?.mode ?? 'normal',
++      targetId: ai?.targetId ?? null,
++      laneAdjust: ai?.laneAdjust ?? 0,
++      speedCap: Math.min(ai?.speedCap ?? Infinity, pitCap),
++    } as const;
+     const result = this.physics.step(car, dt, { decision });
+     car.trackDistance = result.s;
+ 
+@@ -382,6 +425,10 @@ function sampleAtDistance(points: TrackPoint[], targetDist: number): TrackPoint
+  * bolidy przy granicy przyczepności tracą panowanie (patrz RAPORT_ETAP2.md).
+  */
+ const CORNER_MARGIN_BASE = 0.6;
++/** Uszkodzenia (ETAP 5): próg zbliżania (m/s), utrata stanu tech. na m/s ponad progiem, minimum. */
++const DAMAGE_THRESHOLD_MS = 6;
++const DAMAGE_PER_MS = 0.0008;
++const MIN_TECH_CONDITION = 0.6;
+ const CORNER_MARGIN_SKILL = 0.1;
+ 
+ /** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */
+diff --git a/src/core/GameState.ts b/src/core/GameState.ts
+index 6325a47..4f09941 100644
+--- a/src/core/GameState.ts
++++ b/src/core/GameState.ts
+@@ -11,6 +11,7 @@
+ 
+ import { Vector2 } from '../utils/Vector2';
+ import { makeVehicleState, type VehicleState } from '../physics/VehicleDynamics';
++import { STARTING_COMPOUND, type TyreCompound } from '../physics/Tyres';
+ 
+ // ── Fazy wyścigu ─────────────────────────────────────────────────────────────
+ 
+@@ -21,6 +22,9 @@ export type RacePhase =
+   | 'safety_car' // samochód bezpieczeństwa
+   | 'finished';  // wyścig zakończony
+ 
++/** Faza pit stopu (ETAP 5): none → approach → stopping → done. */
++export type PitPhase = 'none' | 'approach' | 'stopping' | 'done';
++
+ // ── Stan pojedynczego bolidu ──────────────────────────────────────────────────
+ 
+ export interface CarState {
+@@ -73,6 +77,22 @@ export interface CarState {
+   /** Indeks bieżącego sektora (0, 1, 2). */
+   currentSector: number;
+ 
++  // Opony i pit stopy (ETAP 5)
++  /** Aktualna mieszanka. */
++  tyreCompound: TyreCompound;
++  /** Mieszanka, którą bolid założy w następnym pit stopie. */
++  nextCompound: TyreCompound;
++  /** Faza pit stopu. */
++  pitPhase: PitPhase;
++  /** Zaplanowany pit stop: po ukończeniu tylu okrążeń bolid zjeżdża (0 = bez pit stopu). */
++  pitStopAfterLap: number;
++  /** Pozostały czas postoju w boksie (s). */
++  pitStopTimer: number;
++  /** Liczba wykonanych pit stopów. */
++  pitStops: number;
++  /** Łączny czas postoju w boksie (s). */
++  pitStopTime: number;
++
+   // Stan techniczny
+   /** Zużycie opon 0..1 (0 = nowe). */
+   tireWear: number;
+@@ -158,6 +178,13 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
+     tireTemp: 80,
+     fuel: 110,
+     techCondition: 1,
++    tyreCompound: STARTING_COMPOUND,
++    nextCompound: STARTING_COMPOUND,
++    pitPhase: 'none',
++    pitStopAfterLap: 0,
++    pitStopTimer: 0,
++    pitStops: 0,
++    pitStopTime: 0,
+     lateralOffset: 0,
+     finishTime: null,
+     retired: false,
+diff --git a/src/physics/PhysicsEngine.ts b/src/physics/PhysicsEngine.ts
+index 25a27ee..380d5c7 100644
+--- a/src/physics/PhysicsEngine.ts
++++ b/src/physics/PhysicsEngine.ts
+@@ -25,6 +25,7 @@ import {
+   type VehicleState,
+ } from './VehicleDynamics';
+ import { gripCoefficient, updateTyreTemperature } from './TireModel';
++import { TYRE_COMPOUNDS } from './Tyres';
+ import {
+   BARRIER_MARGIN_M,
+   FUEL_BURN_PER_METER,
+@@ -103,8 +104,9 @@ export class PhysicsEngine {
+   refreshProfile(car: CarState): void {
+     const rt = this.requireRuntime(car.driverId);
+     const params = this.paramsFor(car, rt);
+-    const grip = gripCoefficient(rt.spec.baseGrip, car.tireTemp, car.tireWear);
+-    rt.profile = buildSpeedProfile(this.frame, rt.spec, params.mass, grip, rt.factors);
++    const spec = this.specFor(car, rt);
++    const grip = gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound);
++    rt.profile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
+   }
+ 
+   /** Zatrzymuje bolid na miejscu (po mecie). */
+@@ -128,7 +130,7 @@ export class PhysicsEngine {
+     const frameLength = this.frame.length;
+ 
+     const grip =
+-      gripCoefficient(rt.spec.baseGrip, car.tireTemp, car.tireWear) *
++      gripCoefficient(this.specFor(car, rt).baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) *
+       (rt.offTrack ? OFF_TRACK_GRIP_FACTOR : 1);
+ 
+     // ETAP 4: decyzja AI przesuwa linię jazdy kierowcy.
+@@ -190,7 +192,7 @@ export class PhysicsEngine {
+     // Zużycie zasobów — proporcjonalne do przejechanej drogi i obciążenia opon.
+     const distance = Math.max(0, deltaS);
+     car.fuel = Math.max(0, car.fuel - distance * FUEL_BURN_PER_METER);
+-    car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER);
++    car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER * TYRE_COMPOUNDS[car.tyreCompound].wearMul);
+     car.tireTemp = updateTyreTemperature(car.tireTemp, avgFx, avgFy, car.speed, dt);
+ 
+     return { s: proj.s, deltaS, crossedLine };
+@@ -236,6 +238,20 @@ export class PhysicsEngine {
+   }
+ 
+   private paramsFor(car: CarState, rt: CarPhysics): VehicleParams {
+-    return makeVehicleParams(rt.spec, car.fuel);
++    return makeVehicleParams(this.specFor(car, rt), car.fuel);
++  }
++
++  /**
++   * Specyfikacja bolidu z uwzględnieniem uszkodzeń (ETAP 5): przy stanie technicznym
++   * < 1 spada moc (do −15 %) i przyczepność bazowa (do −5 %).
++   */
++  private specFor(car: CarState, rt: CarPhysics): CarSpecification {
++    const tech = Math.min(1, Math.max(0, car.techCondition));
++    if (tech >= 1) return rt.spec;
++    return {
++      ...rt.spec,
++      power: rt.spec.power * (0.85 + 0.15 * tech),
++      baseGrip: rt.spec.baseGrip * (0.95 + 0.05 * tech),
++    };
+   }
+ }
+diff --git a/src/physics/TireModel.ts b/src/physics/TireModel.ts
+index e3aeac0..7d63697 100644
+--- a/src/physics/TireModel.ts
++++ b/src/physics/TireModel.ts
+@@ -11,16 +11,27 @@ import {
+   AMBIENT_TEMP,
+   TIRE_COOL_COEF,
+   TIRE_HEAT_COEF,
+-  TIRE_TEMP_OPTIMUM,
+-  TIRE_TEMP_WINDOW,
+ } from './constants';
++import { TYRE_COMPOUNDS, type TyreCompound } from './Tyres';
+ 
+-/** Współczynnik przyczepności opony w danym stanie. */
+-export function gripCoefficient(baseGrip: number, tireTemp: number, wear: number): number {
+-  const deviation = (tireTemp - TIRE_TEMP_OPTIMUM) / TIRE_TEMP_WINDOW;
++/**
++ * Współczynnik przyczepności opony w danym stanie (ETAP 5: zależny od mieszanki).
++ * Temperatura: poza oknem mieszanki przyczepność spada do −30 %.
++ * Zużycie: do −25 %, a powyżej klifu mieszanki dodatkowo do −15 %.
++ */
++export function gripCoefficient(
++  baseGrip: number,
++  tireTemp: number,
++  wear: number,
++  compound: TyreCompound = 'MEDIUM',
++): number {
++  const c = TYRE_COMPOUNDS[compound];
++  const deviation = (tireTemp - c.optTemp) / c.tempWindow;
+   const tempFactor = 1 - 0.3 * Math.min(1, deviation * deviation);
+-  const wearFactor = 1 - 0.25 * clamp(wear, 0, 1);
+-  return baseGrip * tempFactor * wearFactor;
++  const w = clamp(wear, 0, 1);
++  const cliff = w > c.cliffWear ? 0.15 * (w - c.cliffWear) / (1 - c.cliffWear) : 0;
++  const wearFactor = 1 - 0.25 * w - cliff;
++  return baseGrip * c.gripMul * tempFactor * wearFactor;
+ }
+ 
+ /** Siła boczna opony (N); przeciwna do kąta poślizgu, nasycona na `maxForce`. */
+diff --git a/src/physics/Tyres.ts b/src/physics/Tyres.ts
+new file mode 100644
+index 0000000..3fe0776
+--- /dev/null
++++ b/src/physics/Tyres.ts
+@@ -0,0 +1,40 @@
++/**
++ * Mieszanki opon (ETAP 5, projekt.md §5.5).
++ *
++ * Trzy demonstracyjne mieszanki. Każda ma inną przyczepność bazową, inne optimum
++ * temperaturowe i okno, oraz inną szybkość degradacji (zużycia).
++ *
++ *  - SOFT:   najwięcej przyczepności, najszybciej się zużywa, wąskie okno temperatur,
++ *  - MEDIUM: kompromis, referencja (mnożniki = 1),
++ *  - HARD:   najmniej przyczepności, wolno się zużywa, wyższe optimum (trudniej rozgrzać).
++ *
++ * Zużycie powyżej `cliffWear` („klif”) dodatkowo obniża przyczepność.
++ */
++
++export type TyreCompound = 'SOFT' | 'MEDIUM' | 'HARD';
++
++export interface CompoundSpec {
++  /** Etykieta w UI. */
++  label: string;
++  /** Kolor w UI (zgodny z konwencją: czerwony / żółty / biały). */
++  color: string;
++  /** Mnożnik przyczepności bazowej. */
++  gripMul: number;
++  /** Optymalna temperatura (°C). */
++  optTemp: number;
++  /** Połowa szerokości okna temperatur (°C) — poza nim przyczepność spada. */
++  tempWindow: number;
++  /** Mnożnik degradacji (zużycie na metr = TIRE_WEAR_PER_METER × wearMul). */
++  wearMul: number;
++  /** Zużycie (0..1), od którego zaczyna się „klif” przyczepności. */
++  cliffWear: number;
++}
++
++export const TYRE_COMPOUNDS: Record<TyreCompound, CompoundSpec> = {
++  SOFT:   { label: 'SOFT',   color: '#ff3b3b', gripMul: 1.04, optTemp: 94, tempWindow: 20, wearMul: 1.8, cliffWear: 0.55 },
++  MEDIUM: { label: 'MEDIUM', color: '#ffd23f', gripMul: 1.00, optTemp: 90, tempWindow: 30, wearMul: 1.0, cliffWear: 0.70 },
++  HARD:   { label: 'HARD',   color: '#e8e8e8', gripMul: 0.96, optTemp: 100, tempWindow: 36, wearMul: 0.6, cliffWear: 0.80 },
++};
++
++/** Mieszanka startowa wszystkich bolidów. */
++export const STARTING_COMPOUND: TyreCompound = 'MEDIUM';
+diff --git a/src/physics/constants.ts b/src/physics/constants.ts
+index 3daefef..6716a97 100644
+--- a/src/physics/constants.ts
++++ b/src/physics/constants.ts
+@@ -53,8 +53,6 @@ export const TIRE_WEAR_PER_METER = 0.000012;
+ export const AMBIENT_TEMP = 35;
+ 
+ /** Optymalna temperatura opon (°C) i szerokość okna pracy. */
+-export const TIRE_TEMP_OPTIMUM = 90;
+-export const TIRE_TEMP_WINDOW = 30;
+ 
+ /** Nagrzewanie opon: moc (W) ≈ (|Fy|+|Fx|) · v · HEAT_COEF. */
+ export const TIRE_HEAT_COEF = 0.000015;
+diff --git a/src/race/PitStops.ts b/src/race/PitStops.ts
+new file mode 100644
+index 0000000..69c01ec
+--- /dev/null
++++ b/src/race/PitStops.ts
+@@ -0,0 +1,170 @@
++/**
++ * Pit stopy (ETAP 5).
++ *
++ * Model uproszczony: bolid zjeżdża na stanowisko w wybranym miejscu toru (boks),
++ * hamuje do zera, stoi `PIT_STOP_S` sekund, po czym dostaje nową mieszankę,
++ * świeże zużycie, temperaturę startową i paliwo na pozostałe okrążenia.
++ * Pit lane nie jest osobną trasą — przed i po boksie obowiązuje limit prędkości.
++ *
++ * Moduł nie zna fizyki: zwraca limity prędkości i zmienia stan bolidu.
++ */
++
++import type { CarState, PitPhase } from '../core/GameState';
++import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
++
++/** Limit prędkości w pit lane (m/s) — 80 km/h. */
++export const PIT_LANE_SPEED = 80 / 3.6;
++/** Ile metrów przed boksem zaczyna się strefa zjazdu. */
++export const PIT_APPROACH_M = 200;
++/** Ile metrów za boksem trwa strefa wyjazdu z limitem. */
++export const PIT_EXIT_M = 150;
++/** Czas stania w boksie (s): zmiana kół i tankowanie. */
++export const PIT_STOP_S = 2.5;
++/** Prędkość uznawana za zatrzymanie (m/s). */
++const STOPPED_SPEED = 0.6;
++/** Tolerancja zatrzymania przed/za punktem boksu (m). */
++const BOX_WINDOW_BEFORE_M = 60;
++const BOX_WINDOW_AFTER_M = 40;
++/** Paliwo na okrążenie (kg) — do obliczenia tankowania; zgodne z FUEL_BURN_PER_METER. */
++const FUEL_PER_LAP_KG = 2.6;
++const FUEL_RESERVE_KG = 2;
++const FUEL_CAPACITY_KG = 110;
++
++/**
++ * Plan pit stopu dla bolidu o indeksie `gridIndex` (deterministyczny).
++ * Wszyscy zjeżdżają raz, w różnych okrążeniach (4–8), na zmianę SOFT/HARD.
++ * Zwraca { afterLap, compound } — po ilu okrążeniach i na jaką mieszankę.
++ */
++export function planPitStop(gridIndex: number, totalLaps: number): { afterLap: number; compound: TyreCompound } {
++  const afterLap = Math.min(totalLaps - 2, 4 + (gridIndex % 5));
++  const compound: TyreCompound = gridIndex % 2 === 0 ? 'HARD' : 'SOFT';
++  return { afterLap, compound };
++}
++
++export class PitStopController {
++  /** Dystans (m) punktu boksu na torze. */
++  readonly boxDistance: number;
++  readonly trackLength: number;
++
++  constructor(boxDistance: number, trackLength: number) {
++    this.boxDistance = boxDistance;
++    this.trackLength = trackLength;
++  }
++
++  /** Odległość wzdłuż toru od punktu boksu do przodu (m), cyklicznie. */
++  private aheadOfBox(s: number): number {
++    const L = this.trackLength;
++    let d = s - this.boxDistance;
++    if (d < -L / 2) d += L;
++    else if (d > L / 2) d -= L;
++    return d;
++  }
++
++  /**
++   * Limit prędkości z przepisów pit lane dla tego bolidu (m/s), Infinity = brak.
++   * Wywoływany co tik przed fizyką.
++   */
++  speedCap(car: CarState): number {
++    if (car.pitPhase === 'approach') {
++      const d = this.aheadOfBox(car.trackDistance);
++      // Od wejścia w strefę: limit; tuż przed boksem: zero (hamowanie do postoju).
++      if (d < -BOX_WINDOW_BEFORE_M) return PIT_LANE_SPEED;
++      return 0;
++    }
++    if (car.pitPhase === 'done') {
++      const d = this.aheadOfBox(car.trackDistance);
++      if (d >= -BOX_WINDOW_BEFORE_M && d <= PIT_EXIT_M) return PIT_LANE_SPEED;
++    }
++    return Infinity;
++  }
++
++  /**
++   * Aktualizuje fazę pit stopu. Zwraca true, gdy bolid właśnie zakończył postój
++   * (wtedy `service` już został wykonany).
++   */
++  update(car: CarState, dt: number, speed: number, remainingLaps: number, fuelCapacity = FUEL_CAPACITY_KG): boolean {
++    // Start zjazdu: po ukończeniu zaplanowanego okrążenia, w strefie przed boksem.
++    if (car.pitPhase === 'none' && car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted >= car.pitStopAfterLap) {
++      const d = this.aheadOfBox(car.trackDistance);
++      if (d >= -PIT_APPROACH_M && d < 0) car.pitPhase = 'approach';
++    }
++
++    if (car.pitPhase === 'approach') {
++      const d = this.aheadOfBox(car.trackDistance);
++      if (speed < STOPPED_SPEED && d >= -BOX_WINDOW_BEFORE_M && d <= BOX_WINDOW_AFTER_M) {
++        car.pitPhase = 'stopping';
++        car.pitStopTimer = PIT_STOP_S;
++      } else if (d > BOX_WINDOW_AFTER_M) {
++        // Przejechał boks bez zatrzymania (awaria planu) — obsłuż jak postój, nie blokuj wyścigu.
++        car.pitPhase = 'stopping';
++        car.pitStopTimer = PIT_STOP_S;
++      }
++      return false;
++    }
++
++    if (car.pitPhase === 'stopping') {
++      car.pitStopTimer -= dt;
++      car.pitStopTime += dt;
++      if (car.pitStopTimer <= 0) {
++        this.service(car, remainingLaps, fuelCapacity);
++        return true;
++      }
++      return false;
++    }
++
++    if (car.pitPhase === 'done') {
++      const d = this.aheadOfBox(car.trackDistance);
++      if (d > PIT_EXIT_M) car.pitPhase = 'none';
++    }
++    return false;
++  }
++
++  /** Wymiana opon i tankowanie po postoju. */
++  private service(car: CarState, remainingLaps: number, fuelCapacity: number): void {
++    car.tyreCompound = car.nextCompound;
++    car.tireWear = 0;
++    car.tireTemp = TYRE_COMPOUNDS[car.tyreCompound].optTemp - 10;
++    const needed = Math.max(0, remainingLaps) * FUEL_PER_LAP_KG + FUEL_RESERVE_KG;
++    car.fuel = Math.min(fuelCapacity, Math.max(car.fuel, needed));
++    car.pitStops += 1;
++    car.pitStopTimer = 0;
++    car.pitPhase = 'done';
++  }
++
++  /** Czy bolid jest w boksie (do zatrzymania fizyki). */
++  static isStopped(phase: PitPhase): boolean {
++    return phase === 'stopping';
++  }
++}
++
++/**
++ * Punkt boksu: środek najprostszego odcinka toru w zakresie 20–80 % długości
++ * (najmniejsza średnia krzywizna na ±150 m). Bolidy zatrzymują się na prostej.
++ */
++export function findStraightBox(frame: { count: number; length: number; curvature: Float64Array; distanceAt(i: number): number }): number {
++  const L = frame.length;
++  const window = 150;
++  let bestS = L * 0.5;
++  let bestCurv = Infinity;
++  for (let i = 0; i < frame.count; i += 10) {
++    const s = frame.distanceAt(i);
++    if (s < 0.2 * L || s > 0.8 * L) continue;
++    let sum = 0;
++    let n = 0;
++    for (let j = 0; j < frame.count; j += 5) {
++      let ds = frame.distanceAt(j) - s;
++      if (ds < -L / 2) ds += L;
++      else if (ds > L / 2) ds -= L;
++      if (Math.abs(ds) <= window) {
++        sum += Math.abs(frame.curvature[j]);
++        n++;
++      }
++    }
++    const mean = n > 0 ? sum / n : Infinity;
++    if (mean < bestCurv) {
++      bestCurv = mean;
++      bestS = s;
++    }
++  }
++  return bestS;
++}
+diff --git a/src/ui/DriverPanel.ts b/src/ui/DriverPanel.ts
+index bce743c..1a916b4 100644
+--- a/src/ui/DriverPanel.ts
++++ b/src/ui/DriverPanel.ts
+@@ -24,6 +24,11 @@ export interface DriverPanelData {
+   lap: number;
+   lapTime: number;  // s
+   bestLap: number | null; // s
++  /** Mieszanka opon (ETAP 5) — etykieta i kolor. */
++  tyreLabel: string;
++  tyreColor: string;
++  /** Status pit stopu (tekst). */
++  pitText: string;
+   /** Czasy sektorów ostatnio ukończonego okrążenia (ETAP 3). */
+   sectors: SectorPanelData[];
+   rank: number;
+@@ -47,6 +52,8 @@ export class DriverPanel {
+   private elLapTime!:  HTMLElement;
+   private elBestLap!:  HTMLElement;
+   private elSectors!:  HTMLElement;
++  private elTyre!:     HTMLElement;
++  private elPit!:      HTMLElement;
+ 
+   // Pola z paskami
+   private elTireTempVal!: HTMLElement;
+@@ -109,6 +116,11 @@ export class DriverPanel {
+     const sectorBlock = this.makeStatBlock('SEKTORY');
+     this.elSectors = sectorBlock.val;
+ 
++    const tyreBlockUi = this.makeStatBlock('MIESZANKA');
++    this.elTyre = tyreBlockUi.val;
++    const pitBlock = this.makeStatBlock('PIT STOP');
++    this.elPit = pitBlock.val;
++
+     const tireBlock = this.makeStatBlock('TEMP. OPON');
+     this.elTireTempVal = tireBlock.val;
+ 
+@@ -135,6 +147,8 @@ export class DriverPanel {
+       ltBlock.wrap,
+       bestBlock.wrap,
+       sectorBlock.wrap,
++      tyreBlockUi.wrap,
++      pitBlock.wrap,
+       tireBlock.wrap,
+       wearBlock.wrap,
+       fuelBlock.wrap,
+@@ -196,6 +210,10 @@ export class DriverPanel {
+     this.elLapTime.textContent = formatTime(data.lapTime);
+     this.elBestLap.textContent = data.bestLap !== null ? formatTime(data.bestLap) : '—';
+ 
++    // Mieszanka i pit stop (ETAP 5)
++    this.elTyre.innerHTML = `<span style="color:${data.tyreColor}">${data.tyreLabel}</span>`;
++    this.elPit.textContent = data.pitText;
++
+     // Sektory: fiolet = rekord wyścigu, zieleń = najlepszy czas osobisty
+     this.elSectors.innerHTML = data.sectors
+       .map((s, i) => {

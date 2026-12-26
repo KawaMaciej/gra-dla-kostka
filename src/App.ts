@@ -28,6 +28,7 @@ import { Game } from './core/Game';
 import { formatClock } from './utils/MathUtils';
 import type { Track } from './tracks/Track';
 import type { CarState, RaceRecords } from './core/GameState';
+import { TYRE_COMPOUNDS } from './physics/Tyres';
 
 export class App {
   private layout: AppLayout;
@@ -185,6 +186,9 @@ export class App {
         lap:      Math.min(Math.max(selCar.lapsCompleted + 1, 1), state.totalLaps),
         lapTime:  selCar.currentLapTime,
         bestLap:  selCar.bestLapTime === Infinity ? null : selCar.bestLapTime,
+        tyreLabel: TYRE_COMPOUNDS[selCar.tyreCompound].label,
+        tyreColor: TYRE_COMPOUNDS[selCar.tyreCompound].color,
+        pitText:   pitStatusText(selCar),
         sectors:  selCar.sectorTimes.map((time, i) => ({
           time: selCar.lapsCompleted >= 0 && time > 0 ? time : null,
           best: sectorBest(selCar, state.records, i),
@@ -248,4 +252,17 @@ function sectorBest(car: CarState, records: RaceRecords, i: number): 'race' | 'p
   if (records.fastestSectors[i]?.time === t) return 'race';
   if (car.bestSectorTimes[i] === t) return 'personal';
   return null;
+}
+
+/** Status pit stopu dla panelu kierowcy (ETAP 5). */
+function pitStatusText(car: CarState): string {
+  switch (car.pitPhase) {
+    case 'approach': return 'ZJAZD DO BOKSU';
+    case 'stopping': return `POSTÓJ ${car.pitStopTimer.toFixed(1)} s`;
+    case 'done':     return `ZROBIONY (${car.pitStops})`;
+    default:
+      return car.pitStops > 0
+        ? `ZROBIONY (${car.pitStops})`
+        : `plan: po ok. ${car.pitStopAfterLap}`;
+  }
 }

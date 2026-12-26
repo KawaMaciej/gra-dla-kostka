@@ -24,6 +24,11 @@ export interface DriverPanelData {
   lap: number;
   lapTime: number;  // s
   bestLap: number | null; // s
+  /** Mieszanka opon (ETAP 5) — etykieta i kolor. */
+  tyreLabel: string;
+  tyreColor: string;
+  /** Status pit stopu (tekst). */
+  pitText: string;
   /** Czasy sektorów ostatnio ukończonego okrążenia (ETAP 3). */
   sectors: SectorPanelData[];
   rank: number;
@@ -47,6 +52,8 @@ export class DriverPanel {
   private elLapTime!:  HTMLElement;
   private elBestLap!:  HTMLElement;
   private elSectors!:  HTMLElement;
+  private elTyre!:     HTMLElement;
+  private elPit!:      HTMLElement;
 
   // Pola z paskami
   private elTireTempVal!: HTMLElement;
@@ -109,6 +116,11 @@ export class DriverPanel {
     const sectorBlock = this.makeStatBlock('SEKTORY');
     this.elSectors = sectorBlock.val;
 
+    const tyreBlockUi = this.makeStatBlock('MIESZANKA');
+    this.elTyre = tyreBlockUi.val;
+    const pitBlock = this.makeStatBlock('PIT STOP');
+    this.elPit = pitBlock.val;
+
     const tireBlock = this.makeStatBlock('TEMP. OPON');
     this.elTireTempVal = tireBlock.val;
 
@@ -135,6 +147,8 @@ export class DriverPanel {
       ltBlock.wrap,
       bestBlock.wrap,
       sectorBlock.wrap,
+      tyreBlockUi.wrap,
+      pitBlock.wrap,
       tireBlock.wrap,
       wearBlock.wrap,
       fuelBlock.wrap,
@@ -195,6 +209,10 @@ export class DriverPanel {
     // Czas okrążenia
     this.elLapTime.textContent = formatTime(data.lapTime);
     this.elBestLap.textContent = data.bestLap !== null ? formatTime(data.bestLap) : '—';
+
+    // Mieszanka i pit stop (ETAP 5)
+    this.elTyre.innerHTML = `<span style="color:${data.tyreColor}">${data.tyreLabel}</span>`;
+    this.elPit.textContent = data.pitText;
 
     // Sektory: fiolet = rekord wyścigu, zieleń = najlepszy czas osobisty
     this.elSectors.innerHTML = data.sectors
