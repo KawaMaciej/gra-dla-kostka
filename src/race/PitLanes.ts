@@ -1,0 +1,55 @@
+/**
+ * Dwa pasy pit lane (ETAP 7-a, D2, projekt.md §4).
+ *
+ *  - pas szybki: linia pit lane z SVG (`data-role="pit"`) — bolidy bez postoju i te, które
+ *    wyprzedzają zatrzymany bolid,
+ *  - pas roboczy: ta sama linia przesunięta o WORK_LANE_OFFSET_M w stronę boksów.
+ *    Tu stoją bolidy w boksach i tu wykonywany jest serwis.
+ *
+ * Przesunięcie narasta płynnie (smoothstep) na odcinku WORK_RAMP_M przed strefą boksów
+ * i opada za nią, więc na początku i na końcu pit lane oba pasy się pokrywają. Dzięki temu
+ * zmiana pasa w miejscu, gdzie przesunięcie wynosi 0, nie powoduje skoku bolidu.
+ *
+ * Moduł nie zależy od fizyki ani od stanu wyścigu — tylko geometria.
+ */
+import type { TrackGeometry, TrackPoint } from '../tracks/TrackGeometry';
+import { Vector2 } from '../utils/Vector2';
+
+/** Odsunięcie pasa roboczego od pasa szybkiego (m), w stronę boksów. */
+export const WORK_LANE_OFFSET_M = 6;
+/** Długość narastania / opadania przesunięcia (m). */
+export const WORK_RAMP_M = 25;
+/** Połowa strefy boksów (m): 20 boksów co 8 m → ±80 m od środka. Musi zgadzać się z PitStops. */
+export const WORK_ZONE_HALF_M = 80;
+
+/** Płynne przejście 0→1 na [0,1] (smoothstep). */
+export function smoothstep(x: number): number {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Przesunięcie pasa roboczego (m) w punkcie `sPit` linii pit lane. Zero poza strefą
+ * z narastaniem, pełne WORK_LANE_OFFSET_M w strefie boksów.
+ */
+export function workLaneOffsetAt(sPit: number, boxS: number): number {
+  const up = smoothstep((sPit - (boxS - WORK_ZONE_HALF_M - WORK_RAMP_M)) / WORK_RAMP_M);
+  const down = smoothstep(((boxS + WORK_ZONE_HALF_M + WORK_RAMP_M) - sPit) / WORK_RAMP_M);
+  return WORK_LANE_OFFSET_M * Math.min(up, down);
+}
+
+/**
+ * Geometria pasa roboczego: każdy punkt pasa szybkiego przesunięty wzdłuż normalnej.
+ * Liczba punktów, kolejność i dystanse są zachowane, więc profil prędkości policzony
+ * dla pasa szybkiego pasuje indeksowo także do pasa roboczego.
+ */
+export function buildWorkLaneGeometry(fast: TrackGeometry, boxS: number): TrackGeometry {
+  const points: TrackPoint[] = fast.points.map((p) => {
+    const off = workLaneOffsetAt(p.distance, boxS);
+    return {
+      ...p,
+      position: new Vector2(p.position.x + p.normal.x * off, p.position.y + p.normal.y * off),
+    };
+  });
+  return { ...fast, points };
+}

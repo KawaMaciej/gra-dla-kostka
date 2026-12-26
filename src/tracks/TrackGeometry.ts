@@ -139,8 +139,10 @@ export interface TrackGeometry {
     exitDistance: number;
     /** Punkty linii pit lane (świat, m). */
     points: Vector2[];
-    /** Geometria pit lane; null, gdy tor nie ma pit lane. */
+    /** Geometria pasa szybkiego pit lane; null, gdy tor nie ma pit lane. */
     geometry: TrackGeometry | null;
+    /** Geometria pasa roboczego (boksy, ETAP 7-a); null, gdy tor nie ma pit lane. */
+    workGeometry: TrackGeometry | null;
     /** Dystans na linii pit lane, na którym kończy się część robocza (wyjście). */
     exitPitDistance: number;
     /** Dystans na linii pit lane punktu boksu (środek części roboczej). */

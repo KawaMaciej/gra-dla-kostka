@@ -144,6 +144,20 @@ export class TrackRenderer {
       ctx.stroke();
     }
 
+    // ── Pas roboczy pit lane (ETAP 7-a): boksy, przesunięty względem pasa szybkiego ──
+    if (pit?.workGeometry && pit.workGeometry.points.length > 1) {
+      const pts = pit.workGeometry.points.filter((p) => p.distance <= pit.exitPitDistance + 1);
+      ctx.beginPath();
+      ctx.moveTo(toX(pts[0].position.x), toY(pts[0].position.y));
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(toX(pts[i].position.x), toY(pts[i].position.y));
+      }
+      ctx.strokeStyle = '#34466e';
+      ctx.lineWidth   = Math.max(4 * s, 2.5);
+      ctx.lineCap     = 'butt';
+      ctx.stroke();
+    }
+
     // ── Sektory (kolorowe linie) ───────────────────────────────────────────
     for (const sector of sectors) {
       const startIdx = Math.floor((sector.startDistance / this.geometry.length) * points.length);

@@ -1,0 +1,134 @@
+/**
+ * Sezon (ETAP 7-a): kalendarz rund, punktacja po każdym wyścigu i tabela kierowców.
+ *
+ * Moduł jest czysty — nie zna UI ani fizyki. Dane wejściowe to kolejność na mecie
+ * (`Game.finishOrder()`), wynik to stan sezonu. Punkty przyznawane są tylko za ukończenie
+ * wyścigu; bolid wycofany nie dostaje punktów.
+ */
+
+/** Punktacja: miejsca 1–10 (25, 18, 15, 12, 10, 8, 6, 4, 2, 1); dalej 0. */
+export const POINTS_TABLE: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+
+/**
+ * Kalendarz sezonu jako indeksy torów z `TRACK_SVG_SOURCES`: tor 1 i tor 2 naprzemiennie.
+ * Liczba rund jest stała dla tej wersji demo.
+ */
+export const SEASON_CALENDAR: readonly number[] = [0, 1, 0, 1];
+
+/** Punkty za miejsce (1 = zwycięstwo). Miejsca poza tabelą i brak ukończenia — 0. */
+export function pointsFor(position: number): number {
+  if (!Number.isInteger(position) || position < 1) throw new Error(`Nieprawidłowe miejsce: ${position}`);
+  return POINTS_TABLE[position - 1] ?? 0;
+}
+
+/** Wynik jednej rundy: kolejność ukończenia (kierowcy wycofani nie występują). */
+export interface RaceResult {
+  /** Numer rundy, od 1. */
+  round: number;
+  /** Indeks toru w kalendarzu. */
+  trackIndex: number;
+  /** Kierowcy, którzy ukończyli wyścig, w kolejności mety. */
+  order: string[];
+}
+
+/** Wiersz tabeli sezonu. */
+export interface StandingRow {
+  driverId: string;
+  points: number;
+  wins: number;
+  podiums: number;
+  /** Miejsce w każdej rundzie; null, gdy kierowca nie ukończył wyścigu. */
+  positions: (number | null)[];
+  /** Najlepsze miejsce w sezonie; null, gdy brak ukończonego wyścigu. */
+  bestFinish: number | null;
+}
+
+export class Season {
+  private results: RaceResult[] = [];
+  private readonly drivers: Set<string>;
+
+  /**
+   * @param calendar indeksy torów w kolejności rund
+   * @param driverIds identyfikatory wszystkich kierowców sezonu
+   */
+  constructor(readonly calendar: readonly number[], driverIds: readonly string[]) {
+    if (calendar.length === 0) throw new Error('Sezon bez rund');
+    this.drivers = new Set(driverIds);
+    if (this.drivers.size !== driverIds.length) throw new Error('Powtórzeni kierowcy w sezonie');
+  }
+
+  /** Liczba rund w kalendarzu. */
+  get roundCount(): number {
+    return this.calendar.length;
+  }
+
+  /** Liczba rozegranych rund. */
+  get completedRounds(): number {
+    return this.results.length;
+  }
+
+  /** Czy wszystkie rundy są rozegrane. */
+  get isComplete(): boolean {
+    return this.results.length >= this.calendar.length;
+  }
+
+  /** Indeks toru następnej rundy; null, gdy sezon zakończony. */
+  get nextTrackIndex(): number | null {
+    return this.isComplete ? null : this.calendar[this.results.length];
+  }
+
+  /** Wyniki rozegranych rund w kolejności. */
+  get history(): readonly RaceResult[] {
+    return this.results;
+  }
+
+  /**
+   * Zapisuje wynik następnej rundy. `order` to kolejność na mecie; kierowcy spoza listy
+   * lub powtórzeni są odrzucani, bo oznaczałoby to błąd w danych wyścigu.
+   */
+  recordRace(order: readonly string[]): RaceResult {
+    if (this.isComplete) throw new Error('Sezon jest już zakończony');
+    const seen = new Set<string>();
+    for (const id of order) {
+      if (!this.drivers.has(id)) throw new Error(`Nieznany kierowca w wyniku: ${id}`);
+      if (seen.has(id)) throw new Error(`Kierowca ${id} występuje dwa razy`);
+      seen.add(id);
+    }
+    const result: RaceResult = {
+      round: this.results.length + 1,
+      trackIndex: this.calendar[this.results.length],
+      order: [...order],
+    };
+    this.results.push(result);
+    return result;
+  }
+
+  /**
+   * Tabela sezonu: punkty malejąco, potem więcej zwycięstw, potem lepsze najlepsze miejsce,
+   * na końcu identyfikator (stabilna kolejność przy remisie).
+   */
+  standings(): StandingRow[] {
+    const rows = new Map<string, StandingRow>();
+    for (const id of this.drivers) {
+      rows.set(id, { driverId: id, points: 0, wins: 0, podiums: 0, positions: [], bestFinish: null });
+    }
+    for (const race of this.results) {
+      const pos = new Map(race.order.map((id, i) => [id, i + 1]));
+      for (const row of rows.values()) {
+        const p = pos.get(row.driverId) ?? null;
+        row.positions.push(p);
+        if (p === null) continue;
+        row.points += pointsFor(p);
+        if (p === 1) row.wins += 1;
+        if (p <= 3) row.podiums += 1;
+        row.bestFinish = row.bestFinish === null ? p : Math.min(row.bestFinish, p);
+      }
+    }
+    return [...rows.values()].sort((a, b) =>
+      b.points - a.points
+      || b.wins - a.wins
+      || (a.bestFinish ?? Infinity) - (b.bestFinish ?? Infinity)
+      || a.driverId.localeCompare(b.driverId),
+    );
+  }
+}

@@ -138,6 +138,25 @@ export class PhysicsEngine {
     return s;
   }
 
+  /**
+   * Zmiana pasa w pit lane (ETAP 7-a): bolid przechodzi na ramkę pasa roboczego (`'work'`)
+   * albo z powrotem na szybki (`'fast'`). Pozycja świata się nie zmienia — zmienia się
+   * linia, po której sterowanie prowadzi bolid. Zwraca s (m) na nowej ramce.
+   */
+  setPitLane(car: CarState, lane: 'fast' | 'work'): number {
+    const rt = this.requireRuntime(car.driverId);
+    if (!rt.pit) throw new Error(`Bolid ${car.driverId} nie jest w pit lane`);
+    const frame = lane === 'work' ? rt.pit.workFrame : rt.pit.frame;
+    const v = car.vehicle;
+    const proj = frame.project(v.x, v.y);
+    const L = frame.length;
+    const s = proj.s > L / 2 ? proj.s - L : proj.s;
+    rt.frame = frame;
+    rt.index = proj.index;
+    rt.s = s;
+    return s;
+  }
+
   /** Po serwisie: profil prędkości prowadzi już do wyjścia z pit lane (bez zatrzymania w boksie). */
   setPitExitProfile(car: CarState): void {
     const rt = this.requireRuntime(car.driverId);

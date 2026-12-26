@@ -19,9 +19,11 @@ import { CarRenderer } from './rendering/CarRenderer';
 import type { CarRenderData } from './rendering/CarRenderer';
 import { AppLayout } from './ui/AppLayout';
 import { RaceHUD, type RaceHudData } from './ui/RaceHUD';
-import { Leaderboard, type LeaderboardEntry } from './ui/Leaderboard';
+import { Leaderboard, type LeaderboardEntry, type SeasonAction, type SeasonView } from './ui/Leaderboard';
+import { Season, SEASON_CALENDAR, pointsFor } from './season/Season';
 import { DriverPanel, type DriverPanelData } from './ui/DriverPanel';
 import { ControlsPanel } from './ui/ControlsPanel';
+import { MapLegend } from './ui/MapLegend';
 import { DRIVERS } from './data/drivers';
 import { TEAMS } from './data/teams';
 import { Game } from './core/Game';
@@ -46,6 +48,13 @@ export class App {
   private trackRenderer!: TrackRenderer;
   private trackIndex = 0;
   private controls!: ControlsPanel;
+  private legend!: MapLegend;
+  /** Sezon (ETAP 7-a): null, gdy grana jest pojedynczy wyścig poza sezonem. */
+  private season: Season | null = null;
+  /** Ostatnia rozegrana runda do wyświetlenia w zakładce SEZON. */
+  private lastRace: SeasonView['lastRace'] = null;
+  /** Czy wynik bieżącej rundy został już zapisany w sezonie (restart nie może zapisać jej drugi raz). */
+  private roundRecorded = false;
 
   constructor() {
     const root = document.getElementById('app')!;
@@ -65,13 +74,15 @@ export class App {
 
     // UI panele
     this.hud = new RaceHUD(this.layout.getTopBar());
-    this.leaderboard = new Leaderboard(this.layout.getLeftPanel());
+    this.leaderboard = new Leaderboard(this.layout.getLeftPanel(), {
+      onSeasonAction: (kind) => this.onSeasonAction(kind),
+    });
     this.driverPanel = new DriverPanel(this.layout.getRightPanel());
     this.controls = new ControlsPanel(this.layout.getBottomBar(), {
       onPause:    () => this.game.pause(),
       onResume:   () => this.game.resume(),
       onSpeed:    (s) => this.game.setSpeed(s),
-      onRestart:  () => this.game.restart(),
+      onRestart:  () => this.restartRace(),
       tracks:     TRACK_SVG_SOURCES.map((t) => ({ id: t.id, name: t.name })),
       onTrack:    (i) => this.switchTrack(i),
     });
@@ -80,8 +91,10 @@ export class App {
     // ResizeObserver natychmiast wywoła onResize z prawdziwymi wymiarami.
     this.camera = new Camera();
     this.carRenderer = new CarRenderer(this.ctx, this.camera);
+    this.legend = new MapLegend(this.centerPanel);
 
     this.loadTrack(0);
+    this.renderSeason();
 
     // Obserwuj zmiany rozmiaru centrum i dopasuj canvas
     const ro = new ResizeObserver(() => this.onResize());
@@ -94,6 +107,8 @@ export class App {
 
   /** Wczytuje tor z `TRACK_SVG_SOURCES` i tworzy nową symulację (ETAP 6). */
   private loadTrack(index: number): void {
+    if (this.game) this.game.dispose();
+    this.roundRecorded = false;
     this.trackIndex = index;
     this.track = buildTrack(TRACK_SVG_SOURCES[index]).track;
 
@@ -107,6 +122,7 @@ export class App {
 
     this.game = new Game(this.track, DRIVERS, TEAMS);
     this.game.onFrame = (alpha) => this.render(alpha);
+    this.game.bus.on('raceFinished', ({ order }) => this.onRaceFinished(order));
 
     // Log okrążeń w konsoli
     this.game.bus.on('lapCompleted', ({ driverId, lap, lapTime }) => {
@@ -114,16 +130,92 @@ export class App {
       if (driver) console.debug(`Lap ${lap} — ${driver.abbrev}: ${lapTime.toFixed(3)} s`);
     });
 
+    this.legend.setTrack(this.track.geometry.sectors, this.track.geometry.pitLane.geometry !== null);
     this.onResize();
     this.game.start();
   }
 
   /** Zmiana toru: zatrzymuje starą symulację i uruchamia nową na wybranym torze (ETAP 6). */
   private switchTrack(index: number): void {
-    if (index === this.trackIndex) return;
-    this.game.dispose();
+    if (index === this.trackIndex || this.season) return;
     this.loadTrack(index);
     this.controls.resetTransport();
+  }
+
+  // ── Sezon (ETAP 7-a) ──────────────────────────────────────────────────────
+
+  /** RESTART: w sezonie po zapisaniu rundy nie wolno powtórzyć wyścigu (wynik jest już w tabeli). */
+  private restartRace(): void {
+    if (this.season && this.roundRecorded) return;
+    this.game.restart();
+  }
+
+  private onSeasonAction(kind: SeasonAction): void {
+    if (kind === 'start') {
+      this.season = new Season(SEASON_CALENDAR, DRIVERS.map((d) => d.id));
+      this.lastRace = null;
+      this.controls.setTracksEnabled(false);
+      this.loadTrack(this.season.nextTrackIndex!);
+      this.controls.resetTransport();
+    } else if (kind === 'next' && this.season && this.season.nextTrackIndex !== null) {
+      this.loadTrack(this.season.nextTrackIndex);
+      this.controls.resetTransport();
+    } else if (kind === 'new') {
+      this.season = null;
+      this.lastRace = null;
+      this.controls.setTracksEnabled(true);
+    }
+    this.renderSeason();
+  }
+
+  /** Po mecie: zapis punktów w sezonie i wynik rundy do panelu. */
+  private onRaceFinished(order: string[]): void {
+    const season = this.season;
+    if (!season || season.isComplete) return;
+    const result = season.recordRace(order);
+    this.roundRecorded = true;
+    const track = TRACK_SVG_SOURCES[result.trackIndex];
+    const rows = order.slice(0, 10).map((id, i) => ({
+      position: i + 1,
+      driver: this.game.getDriver(id)!,
+      team: this.game.getTeamByDriver(id)!,
+      points: pointsFor(i + 1),
+    }));
+    this.lastRace = { title: `Runda ${result.round}/${season.roundCount} · ${track.name}`, rows };
+    this.renderSeason();
+  }
+
+  /** Widok zakładki SEZON: status, przycisk akcji, ostatnia runda i tabela. Wywoływane tylko przy zmianie stanu. */
+  private renderSeason(): void {
+    const season = this.season;
+    let view: SeasonView;
+    if (!season) {
+      view = {
+        status: `Brak sezonu. Sezon: ${SEASON_CALENDAR.length} rundy, tory naprzemiennie.`,
+        action: { label: '▶ START SEZONU', kind: 'start' },
+        lastRace: null,
+        standings: [],
+      };
+    } else {
+      const standings = season.standings().map((row) => ({
+        driver: this.game.getDriver(row.driverId)!,
+        team: this.game.getTeamByDriver(row.driverId)!,
+        position: 0,
+        points: row.points,
+        wins: row.wins,
+      })).map((e, i) => ({ ...e, position: i + 1 }));
+      const roundInfo = `Runda ${Math.min(season.completedRounds + 1, season.roundCount)}/${season.roundCount}`;
+      if (season.isComplete) {
+        view = { status: 'Sezon zakończony', action: { label: 'NOWY SEZON', kind: 'new' }, lastRace: this.lastRace, standings };
+      } else if (this.game.state.phase === 'finished') {
+        const next = TRACK_SVG_SOURCES[season.nextTrackIndex!].name;
+        view = { status: `${roundInfo} zakończona`, action: { label: `NASTĘPNA RUNDA: ${next}`, kind: 'next' }, lastRace: this.lastRace, standings };
+      } else {
+        const current = TRACK_SVG_SOURCES[this.trackIndex].name;
+        view = { status: `${roundInfo} · ${current} — w toku`, action: null, lastRace: this.lastRace, standings };
+      }
+    }
+    this.leaderboard.updateSeason(view);
   }
 
   // ── Resize ────────────────────────────────────────────────────────────────

@@ -27,6 +27,8 @@ export type RacePhase =
  * → exiting (jazda po pit lane do wyjścia) → done (z powrotem na torze).
  */
 export type PitPhase = 'none' | 'toBox' | 'stopping' | 'exiting' | 'done';
+/** Pas pit lane (ETAP 7-a): szybki (przejazd, kolejka wyprzedzania) albo roboczy (boksy). */
+export type PitLane = 'fast' | 'work';
 /** Rodzaj naprawy w bieżącym postoju. */
 export type PitRepair = 'standard' | 'long';
 
@@ -95,6 +97,10 @@ export interface CarState {
   pitStopTimer: number;
   /** Dystans na linii pit lane środka boksu tego zespołu (m). */
   pitBoxS: number;
+  /** Pas pit lane, na którym jedzie bolid (ETAP 7-a). */
+  pitLane: PitLane;
+  /** Ostatni dystans na linii pit lane (m, skala pit lane) — do kolejki i zmiany pasa. */
+  pitS: number;
   /** Rodzaj naprawy w bieżącym/ostatnim postoju. */
   pitRepair: PitRepair;
   /** Liczba wykonanych pit stopów. */
@@ -192,6 +198,8 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
     pitPhase: 'none',
     pitStopAfterLap: 0,
     pitStopTimer: 0,
+    pitLane: 'fast',
+    pitS: 0,
     pitBoxS: 0,
     pitRepair: 'standard',
     pitStops: 0,

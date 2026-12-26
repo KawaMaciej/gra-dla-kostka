@@ -94,6 +94,14 @@ export class ControlsPanel {
     this.container.append(row);
   }
 
+  /** Blokuje lub odblokowuje wybór toru (w sezonie tor wyznacza kalendarz, ETAP 7-a). */
+  setTracksEnabled(enabled: boolean): void {
+    this.trackBtns.forEach((b) => {
+      b.disabled = !enabled;
+      b.title = enabled ? '' : 'Tor wyznacza kalendarz sezonu';
+    });
+  }
+
   private highlightTrack(index: number): void {
     this.trackBtns.forEach((b, i) => b.classList.toggle('active', i === index));
   }

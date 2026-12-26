@@ -75,6 +75,8 @@ export interface GameEvents extends EventMap {
   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
     /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };
+  /** Wyścig zakończony (ETAP 7-a): kolejność kierowców, którzy ukończyli wyścig. */
+  raceFinished: { order: string[] };
   /** Dwa bolidy się skontaktowały (ETAP 4). */
   carContact: { aId: string; bId: string; closingSpeed: number };
 }

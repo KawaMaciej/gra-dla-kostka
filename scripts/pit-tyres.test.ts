@@ -303,7 +303,8 @@ test('wyścig: zjazd jest fizyczny — bolid jedzie po linii pit lane, odsunięt
   for (const car of game.state.cars.values()) {
     const off = maxPitOffset.get(car.driverId) ?? 0;
     assert.ok(off >= 8, `${car.driverId}: odsunięcie ${off.toFixed(1)} m`);
-    assert.ok(off <= 20, `${car.driverId}: odsunięcie ${off.toFixed(1)} m poza linią pit lane`);
+    // ETAP 7-a: pas szybki 14 m od toru, pas roboczy 20 m (14 + 6 m); bolid może lekko przekroczyć oś pasa.
+    assert.ok(off <= 22, `${car.driverId}: odsunięcie ${off.toFixed(1)} m poza linią pit lane`);
   }
 });
 

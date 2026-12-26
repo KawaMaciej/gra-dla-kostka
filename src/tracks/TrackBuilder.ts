@@ -10,6 +10,7 @@
  *  6. Budujemy `TrackGeometry`.
  */
 
+import { buildWorkLaneGeometry } from '../race/PitLanes';
 import type { TrackGeometry, TrackPoint, TrackSector, TimingPoint } from './TrackGeometry';
 import { Vector2 } from '../utils/Vector2';
 import { parseSvg, flattenPath, parsePathData, type PathCommand } from './TrackLoader';
@@ -311,7 +312,7 @@ function buildPitLane(
   options: BuildOptions,
 ): TrackGeometry['pitLane'] {
   const empty: TrackGeometry['pitLane'] = {
-    entryDistance: 0, exitDistance: 0, points: [], geometry: null, exitPitDistance: 0, boxPitDistance: 0,
+    entryDistance: 0, exitDistance: 0, points: [], geometry: null, workGeometry: null, exitPitDistance: 0, boxPitDistance: 0,
   };
   const pitPath = parsed.paths.find((p) => p.role === 'pit');
   if (!pitPath) return empty;
@@ -358,6 +359,7 @@ function buildPitLane(
     exitDistance: exit.s,
     points: pit.map((p) => p.position),
     geometry,
+    workGeometry: buildWorkLaneGeometry(geometry, boxPitDistance),
     exitPitDistance,
     boxPitDistance,
   };

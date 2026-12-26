@@ -265,7 +265,10 @@ export class Game {
 
         this.updateRanks();
     const anyRunning = [...this._state.cars.values()].some((c) => !c.retired && c.finishTime === null);
-    if (!anyRunning) this._state.phase = 'finished';
+    if (!anyRunning) {
+      this._state.phase = 'finished';
+      this.bus.emit('raceFinished', { order: this.finishOrder() });
+    }
     this.bus.emit('tick', { dt, simTime });
   }
 
@@ -325,6 +328,8 @@ export class Game {
       // Wjazd: bolid nie jest teleportowany — przechodzi na linię pit lane w miejscu, w którym jest.
       const sPit = this.physics.enterPit(car, pit.layout, car.pitBoxS);
       car.pitPhase = 'toBox';
+      car.pitLane = 'fast';
+      car.pitS = sPit;
       s = pit.mapToMain(sPit);
     }
     car.trackDistance = s;
@@ -349,9 +354,16 @@ export class Game {
     const pit = this.pit!;
     // Kolejka: bolid nie wyprzedza innego bolidu na linii pit lane.
     const queueCap = pit.queueCap(car, this._state.cars.values());
+    // ETAP 7-a: bolid jadący do boksu przechodzi na pas roboczy, gdy jest w strefie zmiany
+    // i pas do jego boksu jest wolny. Inaczej wyprzedza zatrzymany bolid pasem szybkim.
+    if (pit.canSwitchToWork(car) && pit.workClear(car, this._state.cars.values())) {
+      car.pitS = this.physics.setPitLane(car, 'work');
+      car.pitLane = 'work';
+    }
     const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap: queueCap } as const;
     const result = this.physics.step(car, dt, { decision });
     const sPit = result.s;
+    car.pitS = sPit;
 
     if (car.pitPhase === 'toBox' && pit.reachedBox(car, sPit, car.speed)) {
       this.physics.halt(car);
@@ -363,6 +375,7 @@ export class Game {
       // Wyjście: powrót na tor główny w punkcie wyjścia.
       this.physics.exitPit(car);
       car.pitPhase = 'done';
+      car.pitLane = 'fast';
       return;
     }
 
@@ -437,6 +450,13 @@ export class Game {
   }
 
   // ── Klasyfikacja ──────────────────────────────────────────────────────────
+
+  /** Kolejność na mecie: kierowcy, którzy ukończyli wyścig, wg klasyfikacji (ETAP 7-a, sezon). */
+  finishOrder(): string[] {
+    return this.getCarsSortedByRank()
+      .filter((c) => !c.retired && c.finishTime !== null)
+      .map((c) => c.driverId);
+  }
 
   private updateRanks(): void {
     const cars = assignPositions(this._state.cars.values());

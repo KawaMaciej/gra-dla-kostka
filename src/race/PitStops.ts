@@ -19,6 +19,7 @@ import type { CarState } from '../core/GameState';
 import type { TrackGeometry } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
+import { WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
 
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
@@ -75,6 +76,8 @@ export interface PitLaneLayout {
   boxS: number;
   /** Długość toru głównego (m). */
   mainLength: number;
+  /** Ramka pasa roboczego (ETAP 7-a): ta sama indeksacja co `frame`, przesunięta w strefie boksów. */
+  workFrame: TrackFrame;
 }
 
 /**
@@ -100,6 +103,7 @@ export function buildPitLayout(geometry: TrackGeometry): PitLaneLayout | null {
   const frame = new TrackFrame(p.geometry);
   return {
     frame,
+    workFrame: new TrackFrame(p.workGeometry ?? p.geometry),
     exitProfile: new Float64Array(frame.count).fill(PIT_LANE_SPEED),
     entryS: p.entryDistance,
     exitS: p.exitDistance,
@@ -123,8 +127,41 @@ export class PitStopController {
   }
 
   /**
+   * Czy dwa bolidy jadą po wspólnej linii, więc jeden może za drugim tworzyć kolejkę.
+   * Na pasach równoległych (przed strefą połączenia) tylko bolidy na tym samym pasie.
+   * Od końca strefy boksów pasy się łączą — wtedy wszystkie bolidy jadą jedną linią.
+   */
+  sharesLine(a: CarState, b: CarState): boolean {
+    if (a.pitLane === b.pitLane) return true;
+    return Math.max(a.pitS, b.pitS) >= this.layout.boxS + WORK_ZONE_HALF_M;
+  }
+
+  /**
+   * Czy bolid może przejść z pasa szybkiego na roboczy. Dozwolone w strefie narastania
+   * (przesunięcie 0, bez skoku) i przed własnym boksem. Sprawdzane osobno dla każdego tiku.
+   */
+  canSwitchToWork(car: CarState): boolean {
+    if (car.pitLane !== 'fast' || car.pitPhase !== 'toBox') return false;
+    const from = this.layout.boxS - WORK_ZONE_HALF_M - WORK_RAMP_M;
+    return car.pitS >= from && car.pitS <= car.pitBoxS + BOX_TOLERANCE_M;
+  }
+
+  /**
+   * Czy pas roboczy jest wolny do własnego boksu: żaden bolid na pasie roboczym nie stoi
+   * ani nie jedzie między bieżącą pozycją a boksem. Bolid, który zatrzymał się wcześniej
+   * w boksie, blokuje; wtedy wyprzedza go pasem szybkim i wraca na pas roboczy za nim.
+   */
+  workClear(car: CarState, cars: Iterable<CarState>): boolean {
+    for (const other of cars) {
+      if (other === car || !other.inPit || other.retired || other.pitLane !== 'work') continue;
+      if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitBoxS + BOX_TOLERANCE_M) return false;
+    }
+    return true;
+  }
+
+  /**
    * Limit prędkości w pit lane wynikający z kolejki: bolid nie wyprzedza innego
-   * bolidu na linii pit lane. Bolid jadący do boksu traktowany jest jako zatrzymujący
+   * bolidu na wspólnej linii pit lane. Bolid jadący do boksu traktowany jest jako zatrzymujący
    * się w swoim boksie (predykcja), a bolid stojący lub wyjeżdżający — po bieżącej prędkości.
    * Hamuje tak, by zatrzymać się PIT_QUEUE_GAP_M za nim.
    */
@@ -132,6 +169,7 @@ export class PitStopController {
     let best = Infinity;
     for (const other of cars) {
       if (other === car || !other.inPit || other.retired) continue;
+      if (!this.sharesLine(car, other)) continue;
       const gap = other.trackDistance - car.trackDistance;
       if (gap <= 0) continue;
       let cap: number;

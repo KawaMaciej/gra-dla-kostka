@@ -498,3 +498,122 @@ html, body {
   background: var(--line-light);
   border-radius: 2px;
 }
+
+/* Legenda mapy toru (ETAP 6, D3) */
+.map-legend {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(13, 18, 32, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-1);
+  pointer-events: none;
+  user-select: none;
+}
+
+.map-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.map-legend-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+/* ── Zakładki leaderboardu i sezon (ETAP 7-a) ───────────────────────────── */
+
+.leaderboard-header {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.lb-tab {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+}
+
+.lb-tab:hover {
+  color: var(--text-0);
+}
+
+.lb-tab.active {
+  color: var(--text-0);
+  background: var(--bg-3);
+  border-color: var(--accent);
+}
+
+.season-view {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.season-view[hidden],
+.leaderboard-list[hidden] {
+  display: none;
+}
+
+.season-status {
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-1);
+  border-bottom: 1px solid var(--line);
+}
+
+.season-action {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 10px 12px;
+}
+
+.season-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.season-section {
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--text-2);
+  text-transform: uppercase;
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.season-row {
+  cursor: default;
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

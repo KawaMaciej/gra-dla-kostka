@@ -391,3 +391,19 @@ Zrobione:
 Ograniczenia: brak legendy i pełnego dopracowania UI (zadanie F), brak niezależnej recenzji (G),
 przełączenie toru resetuje wyścig, wybór toru nie jest zapamiętywany.
 Decyzje otwarte: wybór naprawy przez zespół (obecnie próg 0,9), dwa pasy pit lane.
+
+Otwarte decyzje (D1–D7) z rekomendacjami: `DECYZJE.md`.
+
+---
+## 17. ETAP 7-a — dwa pasy pit lane (D2) i sezon — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP7A.md`. Testy: `npm test` (103), `npm run test:e2e`.
+
+- Pit lane: pas szybki i pas roboczy (boksy), zmiana pasa w strefie narastania, wyprzedzanie
+  zatrzymanego bolidu pasem szybkim. Kolejka tylko na wspólnej linii.
+- Sezon: 4 rundy (`src/season/Season.ts`), punktacja 25–1, tabela; zakładki WYŚCIG / SEZON w leaderboardzie.
+- Tory zablokowane w trakcie sezonu; RESTART po zapisaniu rundy zablokowany.
+
+Ograniczenia: nie sprawdzono w przeglądarce pełnego sezonu (4 wyścigi); kolory pasów na mapie są
+podobne; brak zapisu sezonu między sesjami; liczba rund i kalendarz na sztywno.
+Otwarte decyzje: D1, D3–D7 w `DECYZJE.md`.

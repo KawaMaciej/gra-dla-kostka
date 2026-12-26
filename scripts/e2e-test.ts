@@ -70,7 +70,24 @@ async function main() {
   const simDelta = seconds(await clock()) - t0;
   const wallDelta = (Date.now() - wall0) / 1000;
   assert.ok(simDelta > 1.5 && simDelta < wallDelta * 1.3, `zegar po przełączeniach: ${simDelta.toFixed(2)} s sym. w ${wallDelta.toFixed(2)} s`);
+  // D3: legenda mapy zawiera tor, pit lane i sektory; jest w obrębie mapy.
+  const legend = await page.locator('.map-legend').innerText();
+  for (const word of ['Tor', 'Pit lane (szybki)', 'Pit lane (roboczy)', 'S1', 'S3', 'Start / meta']) {
+    assert.ok(legend.includes(word), `legenda bez „${word}”: ${legend}`);
+  }
   await page.screenshot({ path: 'scripts/screenshot-track2.png' });
+
+  // ETAP 7-a: zakładka SEZON — start sezonu blokuje wybór torów, status pokazuje rundę.
+  await page.locator('.lb-tab[data-tab="season"]').click();
+  assert.match(await page.locator('.season-status').innerText(), /Brak sezonu/);
+  await page.locator('.season-action').click();
+  await page.waitForTimeout(300);
+  const status = await page.locator('.season-status').innerText();
+  assert.ok(status.includes('Runda 1/4') && status.includes('w toku'), `status sezonu: ${status}`);
+  assert.equal(await page.locator('.ctrl-track:disabled').count(), 2, 'w sezonie tory powinny być zablokowane');
+  await page.screenshot({ path: 'scripts/screenshot-season.png' });
+  await page.locator('.lb-tab[data-tab="race"]').click();
+  assert.equal(await page.locator('.leaderboard-list').isVisible(), true, 'zakładka WYŚCIG nie pokazała klasyfikacji');
 
   assert.deepEqual(errors, []);
   console.log('E2E OK');

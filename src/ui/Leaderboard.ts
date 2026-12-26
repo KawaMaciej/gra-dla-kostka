@@ -1,5 +1,9 @@
 /**
- * Leaderboard — lewy panel z klasyfikacją kierowców.
+ * Leaderboard — lewy panel. Dwie zakładki (ETAP 7-a):
+ *  - WYŚCIG: klasyfikacja bieżącego wyścigu (jak dotąd),
+ *  - SEZON: status sezonu, przycisk akcji, wynik ostatniej rundy i tabela punktowa.
+ *
+ * Wszystkie dane są tekstem (textContent); panel nie zna logiki sezonu — dostaje gotowy widok.
  */
 
 import type { Driver } from '../drivers/Driver';
@@ -14,12 +18,42 @@ export interface LeaderboardEntry {
   selected?: boolean;
 }
 
+export type LeaderboardTab = 'race' | 'season';
+export type SeasonAction = 'start' | 'next' | 'new';
+
+export interface SeasonStandingEntry {
+  driver: Driver;
+  team: Team;
+  position: number;
+  points: number;
+  wins: number;
+}
+
+export interface SeasonView {
+  /** Jedna linia statusu, np. „Runda 2/4 · Meridian Loop”. */
+  status: string;
+  /** Przycisk akcji; null — brak akcji w tym stanie. */
+  action: { label: string; kind: SeasonAction } | null;
+  /** Ostatnia rozegrana runda: tytuł i punkty (top 10). */
+  lastRace: { title: string; rows: { position: number; driver: Driver; team: Team; points: number }[] } | null;
+  standings: SeasonStandingEntry[];
+}
+
+export interface LeaderboardOptions {
+  onSeasonAction?: (kind: SeasonAction) => void;
+}
+
 export class Leaderboard {
   private container: HTMLElement;
   private list!: HTMLElement;
+  private seasonView!: HTMLElement;
+  private tabBtns = new Map<LeaderboardTab, HTMLButtonElement>();
+  private tab: LeaderboardTab = 'race';
+  private options: LeaderboardOptions;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, options: LeaderboardOptions = {}) {
     this.container = container;
+    this.options = options;
     this.build();
   }
 
@@ -28,10 +62,32 @@ export class Leaderboard {
     this.container.classList.add('leaderboard');
 
     const header = el('div', 'leaderboard-header');
-    header.textContent = 'KLASYFIKACJA';
+    const raceTab = tabButton('WYŚCIG', 'race');
+    const seasonTab = tabButton('SEZON', 'season');
+    raceTab.addEventListener('click', () => this.setTab('race'));
+    seasonTab.addEventListener('click', () => this.setTab('season'));
+    this.tabBtns.set('race', raceTab);
+    this.tabBtns.set('season', seasonTab);
+    header.append(raceTab, seasonTab);
 
     this.list = el('div', 'leaderboard-list');
-    this.container.append(header, this.list);
+    this.seasonView = el('div', 'season-view');
+    this.seasonView.hidden = true;
+
+    this.container.append(header, this.list, this.seasonView);
+    this.setTab('race');
+  }
+
+  /** Przełącza zakładkę (WYŚCIG / SEZON). */
+  setTab(tab: LeaderboardTab): void {
+    this.tab = tab;
+    this.tabBtns.forEach((b, t) => b.classList.toggle('active', t === tab));
+    this.list.hidden = tab !== 'race';
+    this.seasonView.hidden = tab !== 'season';
+  }
+
+  get activeTab(): LeaderboardTab {
+    return this.tab;
   }
 
   update(entries: LeaderboardEntry[]): void {
@@ -53,6 +109,41 @@ export class Leaderboard {
     while (this.list.children.length > entries.length) {
       this.list.lastChild?.remove();
     }
+  }
+
+  /** Renderuje widok sezonu (status, przycisk, ostatnia runda, tabela). */
+  updateSeason(view: SeasonView): void {
+    this.seasonView.textContent = '';
+
+    const status = el('div', 'season-status');
+    status.textContent = view.status;
+    this.seasonView.append(status);
+
+    if (view.action) {
+      const b = document.createElement('button');
+      b.className = 'ctrl-btn season-action';
+      b.textContent = view.action.label;
+      const kind = view.action.kind;
+      b.addEventListener('click', () => this.options.onSeasonAction?.(kind));
+      this.seasonView.append(b);
+    }
+
+    if (view.lastRace) {
+      this.seasonView.append(sectionTitle(view.lastRace.title));
+      for (const r of view.lastRace.rows) {
+        const row = simpleRow(String(r.position), r.driver.abbrev, `+${r.points}`, r.driver.number);
+        setDotColor(row, r.team.color);
+        this.seasonView.append(row);
+      }
+    }
+
+    this.seasonView.append(sectionTitle('Tabela sezonu'));
+    view.standings.forEach((s, i) => {
+      const row = simpleRow(String(i + 1), s.driver.abbrev, String(s.points), s.driver.number);
+      row.title = `Zwycięstwa: ${s.wins}`;
+      setDotColor(row, s.team.color);
+      this.seasonView.append(row);
+    });
   }
 
   private createRow(): HTMLElement {
@@ -84,4 +175,39 @@ function el(tag: string, className: string): HTMLElement {
   const e = document.createElement(tag);
   e.className = className;
   return e;
+}
+
+function tabButton(text: string, tab: LeaderboardTab): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'lb-tab';
+  b.textContent = text;
+  b.dataset.tab = tab;
+  return b;
+}
+
+function sectionTitle(text: string): HTMLElement {
+  const h = el('div', 'season-section');
+  h.textContent = text;
+  return h;
+}
+
+/** Wiersz tabeli: pozycja, kolor zespołu (ustawiany przez `setDotColor`), numer, skrót, wartość. */
+function simpleRow(pos: string, abbrev: string, value: string, number: number): HTMLElement {
+  const row = el('div', 'leaderboard-row season-row');
+  const p = el('span', 'lb-pos');
+  p.textContent = pos;
+  const dot = el('span', 'lb-team-dot');
+  const num = el('span', 'lb-num');
+  num.textContent = String(number);
+  const ab = el('span', 'lb-abbrev');
+  ab.textContent = abbrev;
+  const val = el('span', 'lb-team-badge');
+  val.textContent = value;
+  row.append(p, dot, num, ab, val);
+  return row;
+}
+
+function setDotColor(row: HTMLElement, color: string): void {
+  const dot = row.querySelector<HTMLElement>('.lb-team-dot');
+  if (dot) dot.style.background = color;
 }
