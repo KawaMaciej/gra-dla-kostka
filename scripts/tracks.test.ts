@@ -14,11 +14,11 @@ const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
-test('tory: w aplikacji są dwa tory o różnych identyfikatorach (TrackSources.ts)', () => {
+test('tory: w aplikacji są cztery tory o różnych identyfikatorach (TrackSources.ts)', () => {
   // Plik importuje SVG przez ?raw (Vite), więc w Node czytamy go jako tekst.
   const src = fs.readFileSync('src/tracks/TrackSources.ts', 'utf8');
   const ids = [...src.matchAll(/id:\s*'(circuit-\d+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(ids).size, 2, `identyfikatory: ${ids.join(', ')}`);
+  assert.equal(new Set(ids).size, 4, `identyfikatory: ${ids.join(', ')}`);
   for (const id of TRACK_IDS) assert.ok(ids.includes(id), `brak toru ${id}`);
 });
 

@@ -31,7 +31,7 @@ export function buildTrack(source: TrackSvgSource): TrackBuildResult {
     country: source.country,
     length: geometry.length,
     laps: 12,
-    character: source.id === 'circuit-01' ? 'power' : 'technical',
+    character: source.id === 'circuit-01' || source.id === 'circuit-03' ? 'power' : 'technical',
     geometry,
     sourcePath: source.svg,
   };

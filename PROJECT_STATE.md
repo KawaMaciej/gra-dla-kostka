@@ -407,3 +407,13 @@ Szczegóły: `RAPORT_ETAP7A.md`. Testy: `npm test` (103), `npm run test:e2e`.
 Ograniczenia: nie sprawdzono w przeglądarce pełnego sezonu (4 wyścigi); kolory pasów na mapie są
 podobne; brak zapisu sezonu między sesjami; liczba rund i kalendarz na sztywno.
 Otwarte decyzje: D1, D3–D7 w `DECYZJE.md`.
+
+---
+## 18. ETAP 7-b — powrót na pas szybki, poprawka wjazdu, Monza i Spa — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP7B.md`. Testy: `npm test` (112), `npm run test:e2e`.
+
+- Bolid jedzie pasem szybkim, aż znajdzie miejsce na pasie roboczym; po serwisie wraca na szybki.
+- Naprawiono hamowanie przed wjazdem do pit lane (wjazd z 31–34 m/s do ok. 23 m/s na torze 1 i 2).
+- Dodano prawdziwe układy: Monza (circuit-03), Spa-Francorchamps (circuit-04), dane MIT.
+- Kalendarz sezonu nadal na torach 1 i 2.

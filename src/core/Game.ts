@@ -302,6 +302,12 @@ export class Game {
     car.currentLapTime = car.lapsCompleted < 0 ? 0 : (car.finishTime ?? simTime) - car.lapStartTime;
   }
 
+  /** Profil prędkości toru bolidu: z limitem przed wjazdem, gdy bolid planuje zjazd (ETAP 7-b). */
+  private refreshProfile(car: CarState): void {
+    const cap = this.pit && this.pit.isPlannedSoon(car) ? this.pit.approachCapProfile(this.frame) : undefined;
+    this.physics.refreshProfile(car, cap);
+  }
+
   /** Liczba okrążeń pozostałych do mety (do planu tankowania). */
   private remainingLaps(car: CarState): number {
     return Math.max(0, this._state.totalLaps - Math.max(0, car.lapsCompleted));
@@ -326,7 +332,7 @@ export class Game {
 
     if (pit && pit.reachesEntry(car, prevS, result.s)) {
       // Wjazd: bolid nie jest teleportowany — przechodzi na linię pit lane w miejscu, w którym jest.
-      const sPit = this.physics.enterPit(car, pit.layout, car.pitBoxS);
+      const sPit = this.physics.enterPit(car, pit.layout);
       car.pitPhase = 'toBox';
       car.pitLane = 'fast';
       car.pitS = sPit;
@@ -354,11 +360,26 @@ export class Game {
     const pit = this.pit!;
     // Kolejka: bolid nie wyprzedza innego bolidu na linii pit lane.
     const queueCap = pit.queueCap(car, this._state.cars.values());
+    // ETAP 7-b: bolid na pasie szybkim minął swój box albo box jest zajęty — zajmuje najbliższy
+    // wolny box przed sobą (box przydzielony na starcie nie jest rezerwacją na cały wyścig).
+    if (car.pitPhase === 'toBox' && car.pitLane === 'fast' &&
+        (car.pitS > car.pitBoxS + 2 || pit.boxTaken(car, this._state.cars.values()))) {
+      const free = pit.freeBoxAhead(car, this._state.cars.values());
+      if (free !== null && free !== car.pitBoxS) {
+        car.pitBoxS = free;
+        car.pitBoxReassigned = true;
+      }
+    }
     // ETAP 7-a: bolid jadący do boksu przechodzi na pas roboczy, gdy jest w strefie zmiany
     // i pas do jego boksu jest wolny. Inaczej wyprzedza zatrzymany bolid pasem szybkim.
     if (pit.canSwitchToWork(car) && pit.workClear(car, this._state.cars.values())) {
-      car.pitS = this.physics.setPitLane(car, 'work');
+      car.pitS = this.physics.setPitLane(car, 'work', car.pitBoxS);
       car.pitLane = 'work';
+    }
+    // Po serwisie wraca na pas szybki, gdy pasy się już połączyły i pas szybki jest wolny.
+    if (pit.canSwitchToFast(car, this._state.cars.values())) {
+      car.pitS = this.physics.setPitLane(car, 'fast', car.pitBoxS);
+      car.pitLane = 'fast';
     }
     const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap: queueCap } as const;
     const result = this.physics.step(car, dt, { decision });
@@ -386,7 +407,7 @@ export class Game {
 
   /** Koniec postoju: powiadomienie i przeliczenie profilu toru (nowa masa i opony). */
   private onPitServiceDone(car: CarState): void {
-    this.physics.refreshProfile(car);
+    this.refreshProfile(car);
     this.physics.setPitExitProfile(car);
     this.bus.emit('pitStopCompleted', {
       driverId: car.driverId,
@@ -445,7 +466,7 @@ export class Game {
       this.physics.halt(car);
     } else {
       // Nowe okrążenie: profil prędkości zależy od aktualnej masy i stanu opon.
-      this.physics.refreshProfile(car);
+      this.refreshProfile(car);
     }
   }
 

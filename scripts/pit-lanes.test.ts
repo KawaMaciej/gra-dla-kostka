@@ -53,6 +53,8 @@ for (const id of ['circuit-01', 'circuit-02']) {
     const { layout } = layoutFor(id);
     assert.ok(layout.boxS - WORK_ZONE_HALF_M - WORK_RAMP_M >= 0, 'narastanie zaczyna się przed wjazdem');
     assert.ok(layout.boxS + WORK_ZONE_HALF_M + WORK_RAMP_M <= layout.pitLength, 'opadanie kończy się po boksach');
+    assert.equal(layout.fastStopS, layout.boxS + WORK_ZONE_HALF_M + WORK_RAMP_M);
+    assert.ok(layout.fastStopS < layout.pitLength, 'koniec strefy zmiany przed wyjściem');
   });
 }
 
@@ -75,6 +77,19 @@ test('zmiana pasa: pas roboczy zajęty między bolidem a jego boksem blokuje zmi
   assert.equal(ctrl.workClear(me, [me, stopped]), false);
   const behind = car('bh', { pitS: boxS - 130, pitBoxS: boxS - 130, pitLane: 'work', pitPhase: 'stopping' });
   assert.equal(ctrl.workClear(me, [me, behind]), true, 'bolid za nami nie blokuje');
+});
+
+test('powrót: po serwisie bolid wraca na pas szybki dopiero za strefą zmiany i gdy pas jest wolny', () => {
+  const { layout, ctrl } = layoutFor('circuit-01');
+  const boxS = layout.boxS;
+  const exiting = car('a', { pitS: boxS + 20, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
+  assert.equal(ctrl.canSwitchToFast(exiting, [exiting]), false, 'w strefie zmiany pasów nie wraca');
+  const past = car('a', { pitS: layout.fastStopS + 1, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
+  assert.equal(ctrl.canSwitchToFast(past, [past]), true);
+  const blocker = car('b', { pitS: past.pitS + 5, pitBoxS: boxS, pitLane: 'fast' });
+  assert.equal(ctrl.canSwitchToFast(past, [past, blocker]), false, 'pas szybki zajęty tuż przed');
+  const stopping = car('a', { pitS: layout.fastStopS + 1, pitBoxS: boxS, pitLane: 'work', pitPhase: 'stopping' });
+  assert.equal(ctrl.canSwitchToFast(stopping, [stopping]), false, 'stojący nie wraca');
 });
 
 test('kolejka: na różnych pasach przed strefą połączenia bolidy nie tworzą kolejki', () => {

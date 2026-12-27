@@ -24,6 +24,9 @@ const STEP_M = 4;
 const TRACKS: Record<string, { entry: number; exit: number }> = {
   'circuit-01': { entry: 60, exit: 440 },
   'circuit-02': { entry: 280, exit: 500 },
+  // ETAP 7-b: proste z importu prawdziwych torów (scripts/import-f1-tracks.ts).
+  'circuit-03': { entry: 60, exit: 500 },
+  'circuit-04': { entry: 1560, exit: 2000 },
 };
 
 function smoothstep(x: number): number {

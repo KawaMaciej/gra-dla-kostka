@@ -84,7 +84,8 @@ async function main() {
   await page.waitForTimeout(300);
   const status = await page.locator('.season-status').innerText();
   assert.ok(status.includes('Runda 1/4') && status.includes('w toku'), `status sezonu: ${status}`);
-  assert.equal(await page.locator('.ctrl-track:disabled').count(), 2, 'w sezonie tory powinny być zablokowane');
+  const trackButtons = await page.locator('.ctrl-track').count();
+  assert.equal(await page.locator('.ctrl-track:disabled').count(), trackButtons, 'w sezonie tory powinny być zablokowane');
   await page.screenshot({ path: 'scripts/screenshot-season.png' });
   await page.locator('.lb-tab[data-tab="race"]').click();
   assert.equal(await page.locator('.leaderboard-list').isVisible(), true, 'zakładka WYŚCIG nie pokazała klasyfikacji');

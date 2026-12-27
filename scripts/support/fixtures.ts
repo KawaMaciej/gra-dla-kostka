@@ -6,7 +6,7 @@ import type { Track } from '../../src/tracks/Track';
 
 const { buildTrackGeometry } = await import('../../src/tracks/TrackBuilder');
 
-export const TRACK_IDS = ['circuit-01', 'circuit-02'] as const;
+export const TRACK_IDS = ['circuit-01', 'circuit-02', 'circuit-03', 'circuit-04'] as const;
 
 export function loadGeometry(id: string): TrackGeometry {
   return buildTrackGeometry(fs.readFileSync(`src/tracks/svg/${id}.svg`, 'utf8'), {

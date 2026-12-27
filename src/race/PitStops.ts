@@ -78,6 +78,11 @@ export interface PitLaneLayout {
   mainLength: number;
   /** Ramka pasa roboczego (ETAP 7-a): ta sama indeksacja co `frame`, przesunięta w strefie boksów. */
   workFrame: TrackFrame;
+  /**
+   * Koniec strefy zmiany pasów (m): tu pas roboczy znów pokrywa się z szybkim.
+   * Bolid jadący pasem szybkim, który nie zdążył zmienić pasa, zatrzymuje się dopiero tutaj.
+   */
+  fastStopS: number;
 }
 
 /**
@@ -104,6 +109,7 @@ export function buildPitLayout(geometry: TrackGeometry): PitLaneLayout | null {
   return {
     frame,
     workFrame: new TrackFrame(p.workGeometry ?? p.geometry),
+    fastStopS: p.boxPitDistance + WORK_ZONE_HALF_M + WORK_RAMP_M,
     exitProfile: new Float64Array(frame.count).fill(PIT_LANE_SPEED),
     entryS: p.entryDistance,
     exitS: p.exitDistance,
@@ -144,6 +150,20 @@ export class PitStopController {
     if (car.pitLane !== 'fast' || car.pitPhase !== 'toBox') return false;
     const from = this.layout.boxS - WORK_ZONE_HALF_M - WORK_RAMP_M;
     return car.pitS >= from && car.pitS <= car.pitBoxS + BOX_TOLERANCE_M;
+  }
+
+  /**
+   * Czy bolid po serwisie może wrócić na pas szybki: jest za strefą zmiany (pasy się pokrywają)
+   * i pas szybki jest wolny tuż przed nim i za nim.
+   */
+  canSwitchToFast(car: CarState, cars: Iterable<CarState>): boolean {
+    if (car.pitLane !== 'work' || car.pitPhase !== 'exiting') return false;
+    if (car.pitS < this.layout.fastStopS - 0.5) return false;
+    for (const other of cars) {
+      if (other === car || !other.inPit || other.retired || other.pitLane !== 'fast') continue;
+      if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
+    }
+    return true;
   }
 
   /**
@@ -196,9 +216,63 @@ export class PitStopController {
     return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted >= car.pitStopAfterLap;
   }
 
+  /**
+   * Wolny box przed bolidem (ETAP 7-b): bolid, który minął swój box, jadąc pasem szybkim,
+   * zajmuje najbliższy box przed sobą, jeśli nie jest zajęty przez inny bolid. Zwraca null,
+   * gdy takiego boksu nie ma w strefie zmiany.
+   */
+  freeBoxAhead(car: CarState, cars: Iterable<CarState>): number | null {
+    const others = [...cars].filter((c) => c !== car && c.inPit && !c.retired);
+    // Box zarezerwowany przez bolid w pit lane (jedzie do niego, stoi w nim albo już go minął).
+    // Bolidy spoza pit lane nie rezerwują boksów — zajmą wolny, gdy tam dojadą.
+    const occupied = (b: number) => others.some((o) => Math.abs(o.pitBoxS - b) < 1);
+    // Kandydaci: 20 slotów strefy oraz 3 dodatkowe pozycje w rampie (offset pasa roboczego już maleje),
+    // żeby bolid, który minął środek strefy, miał jeszcze gdzie stanąć.
+    const limit = this.layout.fastStopS - BOX_SLOT_M / 2;
+    for (let n = -BOX_SLOTS / 2; n < BOX_SLOTS / 2 + 3; n++) {
+      const b = this.layout.boxS + (n + 0.5) * BOX_SLOT_M;
+      if (b <= car.pitS + BOX_TOLERANCE_M) continue;
+      if (b > limit) break;
+      if (occupied(b)) continue;
+      return b;
+    }
+    return null;
+  }
+
+  /** Czy przydzielony box bolidu jest już zajęty przez inny bolid (stoi w nim lub jedzie na pas roboczy). */
+  boxTaken(car: CarState, cars: Iterable<CarState>): boolean {
+    for (const o of cars) {
+      if (o === car || !o.inPit || o.retired) continue;
+      if (Math.abs(o.pitBoxS - car.pitBoxS) < 1 && (o.pitLane === 'work' || o.pitPhase === 'stopping' || o.pitPhase === 'exiting')) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Czy bolid zaplanował zjazd na najbliższym okrążeniu lub już go wykonuje na tym. Używane do
+   * profilu prędkości (hamowanie przed wjazdem zaczyna się na okrążeniu poprzedzającym).
+   */
+  isPlannedSoon(car: CarState): boolean {
+    return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted + 1 >= car.pitStopAfterLap;
+  }
+
   /** Odległość (m) od bolidu do wjazdu do pit lane, w przód po torze. */
   distanceToEntry(s: number): number {
     return (this.layout.entryS - s + this.L) % this.L;
+  }
+
+  /**
+   * Krzywa limitu przed wjazdem jako profil po indeksach toru głównego (ETAP 7-b).
+   * Wpisana w profil prędkości bolidu planującego zjazd, więc hamowanie wyprzedzające
+   * widzi ją z odpowiednim zapasem. Bez tego bolid hamuje za późno i wjeżdża za szybko.
+   */
+  approachCapProfile(frame: TrackFrame): Float64Array {
+    const cap = new Float64Array(frame.count).fill(Infinity);
+    for (let i = 0; i < frame.count; i++) {
+      const d = this.distanceToEntry(frame.distanceAt(i));
+      if (d <= PIT_APPROACH_M) cap[i] = Math.sqrt(PIT_LANE_SPEED * PIT_LANE_SPEED + 2 * PIT_ENTRY_DECEL * d);
+    }
+    return cap;
   }
 
   /**

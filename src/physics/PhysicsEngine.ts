@@ -117,10 +117,11 @@ export class PhysicsEngine {
 
   /**
    * Przełącza bolid z toru głównego na linię pit lane. Pozycja świata się nie zmienia —
-   * bolid nie jest teleportowany. Profil prędkości prowadzi bolid do jego boksu (`boxS`).
+   * bolid nie jest teleportowany. Na pasie szybkim profil prowadzi do końca strefy zmiany
+   * (`fastStopS`); profil do boksu ustawia `setPitLane`, gdy bolid przejdzie na pas roboczy.
    * Zwraca s (m) na linii pit lane.
    */
-  enterPit(car: CarState, layout: PitLaneLayout, boxS: number): number {
+  enterPit(car: CarState, layout: PitLaneLayout): number {
     const rt = this.requireRuntime(car.driverId);
     const v = car.vehicle;
     const proj = layout.frame.project(v.x, v.y);
@@ -130,7 +131,9 @@ export class PhysicsEngine {
     const s = proj.s > L / 2 ? proj.s - L : proj.s;
     rt.pit = layout;
     rt.frame = layout.frame;
-    rt.profile = buildPitProfile(layout.frame, boxS);
+    // Na pasie szybkim bolid nie zatrzymuje się przed boksem: jedzie do końca strefy zmiany
+    // i dopiero tam (jeśli nie zmienił pasa) się zatrzyma. Profil do boksu ustawia setPitLane.
+    rt.profile = buildPitProfile(layout.frame, layout.fastStopS);
     rt.index = proj.index;
     rt.s = s;
     rt.offTrack = false;
@@ -143,7 +146,7 @@ export class PhysicsEngine {
    * albo z powrotem na szybki (`'fast'`). Pozycja świata się nie zmienia — zmienia się
    * linia, po której sterowanie prowadzi bolid. Zwraca s (m) na nowej ramce.
    */
-  setPitLane(car: CarState, lane: 'fast' | 'work'): number {
+  setPitLane(car: CarState, lane: 'fast' | 'work', boxS: number): number {
     const rt = this.requireRuntime(car.driverId);
     if (!rt.pit) throw new Error(`Bolid ${car.driverId} nie jest w pit lane`);
     const frame = lane === 'work' ? rt.pit.workFrame : rt.pit.frame;
@@ -154,6 +157,8 @@ export class PhysicsEngine {
     rt.frame = frame;
     rt.index = proj.index;
     rt.s = s;
+    // Na pasie roboczym bolid hamuje do swojego boksu; na szybkim profil nie zmienia się.
+    if (lane === 'work') rt.profile = buildPitProfile(rt.pit.frame, boxS);
     return s;
   }
 
@@ -181,12 +186,18 @@ export class PhysicsEngine {
   }
 
   /** Przelicza profil prędkości toru głównego (np. po zmianie masy lub stanu opon). */
-  refreshProfile(car: CarState): void {
+  refreshProfile(car: CarState, extraCap?: Float64Array): void {
     const rt = this.requireRuntime(car.driverId);
     const params = this.paramsFor(car, rt);
     const spec = this.specFor(car, rt);
     const grip = gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound);
     rt.mainProfile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
+    // ETAP 7-b: limit przed wjazdem do pit lane wchodzi do profilu (hamowanie wyprzedzające).
+    if (extraCap) {
+      for (let i = 0; i < rt.mainProfile.length; i++) {
+        if (extraCap[i] < rt.mainProfile[i]) rt.mainProfile[i] = extraCap[i];
+      }
+    }
     if (!rt.pit) rt.profile = rt.mainProfile;
   }
 
