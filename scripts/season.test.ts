@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadGeometry } from './support/fixtures';
-import { POINTS_TABLE, SEASON_CALENDAR, Season, pointsFor } from '../src/season/Season';
+import { POINTS_TABLE, Season, buildCalendar, pointsFor } from '../src/season/Season';
 
 const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
@@ -24,8 +24,23 @@ test('punktacja: 25-18-15-12-10-8-6-4-2-1, dalej 0', () => {
   assert.throws(() => pointsFor(1.5));
 });
 
-test('kalendarz: 4 rundy na zmianę na torach 0 i 1', () => {
-  assert.deepEqual([...SEASON_CALENDAR], [0, 1, 0, 1]);
+test('kalendarz: każdy tor raz, liczba rund = liczba torów', () => {
+  assert.deepEqual(buildCalendar(1), [0]);
+  assert.deepEqual(buildCalendar(4), [0, 1, 2, 3]);
+  assert.equal(buildCalendar(6).length, 6);
+  assert.throws(() => buildCalendar(0));
+  assert.throws(() => buildCalendar(2.5));
+});
+
+test('sezon zbudowany z kalendarza kończy się po ostatnim torze', () => {
+  const s = new Season(buildCalendar(4), IDS);
+  assert.equal(s.roundCount, 4);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(s.nextTrackIndex, i);
+    s.recordRace(['a', 'b', 'c']);
+  }
+  assert.ok(s.isComplete);
+  assert.equal(s.nextTrackIndex, null);
 });
 
 test('sezon: punkty za rundę zapisują się wg kolejności mety', () => {

@@ -10,10 +10,14 @@
 export const POINTS_TABLE: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
 /**
- * Kalendarz sezonu jako indeksy torów z `TRACK_SVG_SOURCES`: tor 1 i tor 2 naprzemiennie.
- * Liczba rund jest stała dla tej wersji demo.
+ * Kalendarz sezonu: każdy tor z listy torów dokładnie raz, w kolejności tej listy.
+ * Liczba rund = liczba torów, więc dodanie toru wydłuża sezon automatycznie.
+ * Zwraca indeksy do `TRACK_SVG_SOURCES`.
  */
-export const SEASON_CALENDAR: readonly number[] = [0, 1, 0, 1];
+export function buildCalendar(trackCount: number): number[] {
+  if (!Number.isInteger(trackCount) || trackCount < 1) throw new Error(`Nieprawidłowa liczba torów: ${trackCount}`);
+  return Array.from({ length: trackCount }, (_, i) => i);
+}
 
 /** Punkty za miejsce (1 = zwycięstwo). Miejsca poza tabelą i brak ukończenia — 0. */
 export function pointsFor(position: number): number {

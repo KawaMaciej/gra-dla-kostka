@@ -20,7 +20,7 @@ import type { CarRenderData } from './rendering/CarRenderer';
 import { AppLayout } from './ui/AppLayout';
 import { RaceHUD, type RaceHudData } from './ui/RaceHUD';
 import { Leaderboard, type LeaderboardEntry, type SeasonAction, type SeasonView } from './ui/Leaderboard';
-import { Season, SEASON_CALENDAR, pointsFor } from './season/Season';
+import { Season, buildCalendar, pointsFor } from './season/Season';
 import { DriverPanel, type DriverPanelData } from './ui/DriverPanel';
 import { ControlsPanel } from './ui/ControlsPanel';
 import { MapLegend } from './ui/MapLegend';
@@ -152,7 +152,7 @@ export class App {
 
   private onSeasonAction(kind: SeasonAction): void {
     if (kind === 'start') {
-      this.season = new Season(SEASON_CALENDAR, DRIVERS.map((d) => d.id));
+      this.season = new Season(buildCalendar(TRACK_SVG_SOURCES.length), DRIVERS.map((d) => d.id));
       this.lastRace = null;
       this.controls.setTracksEnabled(false);
       this.loadTrack(this.season.nextTrackIndex!);
@@ -191,7 +191,7 @@ export class App {
     let view: SeasonView;
     if (!season) {
       view = {
-        status: `Brak sezonu. Sezon: ${SEASON_CALENDAR.length} rundy, tory naprzemiennie.`,
+        status: `Brak sezonu. Sezon: ${TRACK_SVG_SOURCES.length} rund, każdy tor raz.`,
         action: { label: '▶ START SEZONU', kind: 'start' },
         lastRace: null,
         standings: [],

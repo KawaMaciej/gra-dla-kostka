@@ -416,4 +416,13 @@ Szczegóły: `RAPORT_ETAP7B.md`. Testy: `npm test` (112), `npm run test:e2e`.
 - Bolid jedzie pasem szybkim, aż znajdzie miejsce na pasie roboczym; po serwisie wraca na szybki.
 - Naprawiono hamowanie przed wjazdem do pit lane (wjazd z 31–34 m/s do ok. 23 m/s na torze 1 i 2).
 - Dodano prawdziwe układy: Monza (circuit-03), Spa-Francorchamps (circuit-04), dane MIT.
-- Kalendarz sezonu nadal na torach 1 i 2.
+- Kalendarz sezonu: patrz sekcja 19 (od teraz obejmuje wszystkie tory).
+
+---
+## 19. Sezon obejmuje wszystkie tory — ZROBIONE
+
+- `SEASON_CALENDAR` zastąpiony funkcją `buildCalendar(trackCount)`: każdy tor raz, w kolejności listy.
+  Liczba rund = liczba torów w `TRACK_SVG_SOURCES` (teraz 4: Aurora Ring, Meridian Loop, Monza, Spa).
+- Napis przed startem: „Sezon: N rund, każdy tor raz.”. Status w trakcie: „Runda X/N”.
+- Testy: `npm test` 113/113 (kalendarz dla 1, 4 i 6 torów; sezon kończy się po ostatnim torze). E2E OK, build OK.
+- Otwarte: kolejność torów w kalendarzu jest stała (wg listy); brak losowania.
