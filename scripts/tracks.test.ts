@@ -14,6 +14,9 @@ const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 test('tory: w aplikacji są cztery tory o różnych identyfikatorach (TrackSources.ts)', () => {
   // Plik importuje SVG przez ?raw (Vite), więc w Node czytamy go jako tekst.
   const src = fs.readFileSync('src/tracks/TrackSources.ts', 'utf8');
@@ -102,7 +105,7 @@ test('wyścig: na torze 2 wszystkie 20 bolidów rusza, a klasyfikacja zmienia si
   const geometry = loadGeometry('circuit-02');
   const track = { id: 'circuit-02', name: 'c2', country: 'XX', length: geometry.length, laps: 12,
     character: 'power' as const, geometry, sourcePath: '' };
-  const game = new Game(track, DRIVERS, TEAMS);
+  const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
   const inner = game as any;
   inner._state.phase = 'racing';
   const start = new Map([...game.state.cars.values()].map((c) => [c.driverId, c.totalDistance]));

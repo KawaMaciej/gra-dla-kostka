@@ -46,6 +46,20 @@ export const BOX_SLOTS = 20;
 export const PIT_QUEUE_GAP_M = 14;
 /** Ile metrów przed wracającym bolidem na pasie roboczym musi być wolne przy powrocie na pas szybki. */
 export const RETURN_CLEARANCE_M = 40;
+/**
+ * Zapas (m, skala toru głównego) od wjazdu do pit lane: bolid planujący postój, który jest bliżej
+ * niż ta odległość, wjeżdża z prędkości do PIT_LANE_SPEED i zdąży dogonić wracający bolid zanim
+ * skończy boczne zsunięcie na pas szybki (zsunięcie 6 m zajmuje ~15-20 m jazdy). Wracający czeka.
+ */
+export const RETURN_ENTRY_CLEARANCE_M = 80;
+/**
+ * Zapas za wracającym bolidem (m, skala pit lane) na OBU pasach: bolid jadący tuż za wracającym
+ * (pasem szybkim lub roboczym, z prędkości do PIT_LANE_SPEED ≈ 22 m/s) zdąży dojechać do strefy
+ * zsunięcia, zanim wracający skończy boczne zjeżdżanie na pas szybki (~2-3 s jazdy).
+ * Bolid za wracającym wyprzedaje zatrzymane boksy pasem szybkim i może zmienić pas na roboczy —
+ * okno 14 m (PIT_QUEUE_GAP_M) tego nie łapie.
+ */
+export const RETURN_MERGE_BEHIND_M = 70;
 /** Hamowanie w kolejce pit lane (m/s²) — zapas względem realnego hamowania. */
 export const PIT_QUEUE_DECEL = 5;
 const STOPPED_SPEED = 0.6;
@@ -164,11 +178,18 @@ export class PitStopController {
     // żeby nie zostawać na pasie roboczym za bolidami stojącymi w kolejnych boksach.
     if (car.pitS < car.pitBoxS + BOX_TOLERANCE_M + 2) return false;
     for (const other of cars) {
-      if (other === car || !other.inPit || other.retired) continue;
+      if (other === car || other.retired) continue;
+      if (!other.inPit) {
+        // Bolid planujący postój tuż przed wjazdem: wjedzie z prędkości do PIT_LANE_SPEED i dogoni
+        // wracającego w trakcie bocznego zsunięcia na pas szybki — wracający czeka przed zsunięciem.
+        if (this.isPlanned(other) && this.distanceToEntry(other.trackDistance) < RETURN_ENTRY_CLEARANCE_M) return false;
+        continue;
+      }
       if (other.pitLane === 'fast') {
-        // Bolid na pasie szybkim obok lub tuż za wracającym: wjazd na jego linię to kolizja.
-        if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
-      } else if (other.pitS >= car.pitS - PIT_QUEUE_GAP_M && other.pitS <= car.pitS + RETURN_CLEARANCE_M) {
+        // Bolid na pasie szybkim za wracającym może zmienić pas na roboczy i dogonić go w trakcie
+        // zsunięcia — zapas RETURN_MERGE_BEHIND_M zamiast samej kolejki; przed: tuż za linią kolizja.
+        if (other.pitS >= car.pitS - RETURN_MERGE_BEHIND_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
+      } else if (other.pitS >= car.pitS - RETURN_MERGE_BEHIND_M && other.pitS <= car.pitS + RETURN_CLEARANCE_M) {
         // Bolid na pasie roboczym tuż za lub przed wracającym (np. wjeżdżający do boksu): przecięcie
         // linii w jego pobliżu grozi kontaktem, więc czeka, aż pas będzie wolny.
         return false;

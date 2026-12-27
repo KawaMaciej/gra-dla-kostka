@@ -75,11 +75,13 @@ looks like a genuine bug in the new logic.
 ## 4. Repair plan (ordered)
 
 1. ~~Restore `seededRandom`~~ — **done**, typecheck clean.
-2. Seed the three remaining unseeded `new Game(...)` calls in tests (physics, pit-lanes, tracks).
-3. Update the two stale tests (3.1, 3.2) to etap9's intended behavior; import `PIT_ENTRY_DECEL`
-   in the assertion instead of the literal.
-4. Debug the Monza contact (3.5) with `seed: 1`; fix the return rule or clearance constant.
-5. Re-run the full suite (`npm test`), then `npm run build`.
+2. ~~Seed the three remaining unseeded `new Game(...)` calls~~ — **done**: `TEST_SEED = 1` in
+   physics, pit-lanes, tracks.
+3. ~~Update the two stale tests (3.1, 3.2)~~ — **done**: braking assertion uses imported
+   `PIT_ENTRY_DECEL`; "powrót" test rewritten to etap9's rule plus the new windows (see §7).
+4. ~~Debug the Monza contact (3.5)~~ — **done**: two real merge conflicts found and fixed in
+   `canSwitchToFast` (§7).
+5. ~~Re-run the full suite, then `npm run build`~~ — **done**: **113/113 pass**, typecheck clean, build ✓.
 6. Process hygiene: write `RAPORT_ETAP9.md`, update `PROJECT_STATE.md` (§20), and commit the
    working tree — right now ~600 lines of changes sit uncommitted on top of patch 8.
 7. Optional: surface `game.seed` in the UI (show seed, "replay this race" button) and store the
@@ -115,3 +117,34 @@ config layer → ESLint/Prettier + CI (test + typecheck + build) → test seam o
 extend it to braking and to `pace`/`consistency`); race strategy layer (decision D1 in
 `DECYZJE.md`); manager gameplay (pre-race setup, driver swaps, IndexedDB persistence);
 safety car / DRS; time gaps in leaderboard; seed display/replay (new, from etap9).
+
+---
+
+## 7. Repair log — failing tests fixed (2026-12-27)
+
+**Result: 113/113 tests pass, typecheck clean, `npm run build` ✓.**
+
+### Stale tests (3.1, 3.2)
+- `pit-tyres.test.ts`: braking-distance assertion now uses the imported `PIT_ENTRY_DECEL` (no literal `30`).
+- `pit-lanes.test.ts`: "powrót" test rewritten to etap9's early-return rule, extended with cases for
+  the new blocking windows below (behind on either lane blocks; far behind doesn't).
+
+### Pit-lane contacts (3.3–3.5) — real bug, two mechanisms
+`CAR_RADIUS = 1.6 m` (min separation 3.2 m) < 6 m lane offset, so contacts only happen where the lanes
+converge — while a returning car slides 6 m from the work lane onto the fast line (~15–20 m of travel at
+`PIT_LANE_SPEED` ≈ 22 m/s). etap9's return rule (`pitS >= pitBoxS + 4`) lets that slide start right
+behind the car's own box, but the blocking windows still assumed the car was on the work line:
+
+1. **Entrant invisible (circuit-01/02, 4–6 contacts):** a car with a planned stop 1–2 s from the entry
+   is still on the main track (`inPit: false`) and never blocks `canSwitchToFast`; it enters at ≤ 22 m/s
+   and rear-ends the converging car. → **`RETURN_ENTRY_CLEARANCE_M = 80`**: the returning car waits if
+   any planned-stopper is within 80 m (main scale) of the pit entry.
+2. **Fast-lane car switches into the slide (Monza, the last contact):** with the old `PIT_QUEUE_GAP_M`
+   rear window a car further behind on the FAST lane could switch to the work lane mid-slide and catch
+   the converger. → **`RETURN_MERGE_BEHIND_M = 70`** (≈ 22 m/s × ~3 s): rear window widened to 70 m on
+   **both** lanes.
+
+Verified: circuit-02 contacts 6 → 0 (fix 1 alone only got 6 → 2; both are needed), Monza 1 → 0,
+circuit-04 still clean; other race tests unchanged. Scratch script `debug_monza.ts` deleted after use.
+Trade-off: a serviced car may now wait behind traffic up to 70 m instead of merging immediately —
+all races still finish within the test tick caps.

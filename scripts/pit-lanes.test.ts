@@ -7,12 +7,15 @@ import assert from 'node:assert/strict';
 
 import { loadGeometry } from './support/fixtures';
 import { makeCarState, type CarState } from '../src/core/GameState';
-import { BOX_SLOT_M, BOX_SLOTS, PitStopController, buildPitLayout } from '../src/race/PitStops';
+import { BOX_SLOT_M, BOX_SLOTS, RETURN_CLEARANCE_M, RETURN_MERGE_BEHIND_M, PitStopController, buildPitLayout } from '../src/race/PitStops';
 import { WORK_LANE_OFFSET_M, WORK_RAMP_M, WORK_ZONE_HALF_M, workLaneOffsetAt } from '../src/race/PitLanes';
 
 const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
+
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
 
 function layoutFor(id: string) {
   const geometry = loadGeometry(id);
@@ -79,16 +82,33 @@ test('zmiana pasa: pas roboczy zajęty między bolidem a jego boksem blokuje zmi
   assert.equal(ctrl.workClear(me, [me, behind]), true, 'bolid za nami nie blokuje');
 });
 
-test('powrót: po serwisie bolid wraca na pas szybki dopiero za strefą zmiany i gdy pas jest wolny', () => {
+test('powrót: po serwisie bolid wraca na pas szybki zaraz za własnym boksem, gdy pas jest wolny', () => {
   const { layout, ctrl } = layoutFor('circuit-01');
   const boxS = layout.boxS;
-  const exiting = car('a', { pitS: boxS + 20, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
-  assert.equal(ctrl.canSwitchToFast(exiting, [exiting]), false, 'w strefie zmiany pasów nie wraca');
-  const past = car('a', { pitS: layout.fastStopS + 1, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
+  // W własnym boksie (w tolerancji) — jeszcze nie wraca.
+  const inBox = car('a', { pitS: boxS, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
+  assert.equal(ctrl.canSwitchToFast(inBox, [inBox]), false, 'w własnym boksie nie wraca');
+  // Zaraz za boksem (próg: pitBoxS + tolerancja 2 m + 2 m) — wraca, gdy pasy są wolne.
+  const past = car('a', { pitS: boxS + 10, pitBoxS: boxS, pitLane: 'work', pitPhase: 'exiting' });
   assert.equal(ctrl.canSwitchToFast(past, [past]), true);
+  // Bolid na pasie szybkim tuż przed — wjazd na jego linię to kolizja.
   const blocker = car('b', { pitS: past.pitS + 5, pitBoxS: boxS, pitLane: 'fast' });
   assert.equal(ctrl.canSwitchToFast(past, [past, blocker]), false, 'pas szybki zajęty tuż przed');
-  const stopping = car('a', { pitS: layout.fastStopS + 1, pitBoxS: boxS, pitLane: 'work', pitPhase: 'stopping' });
+  // Bolid na pasie roboczym w strefie zwolnienia przed wracającym (np. wjeżdżający do boksu) — czeka.
+  const aheadWork = car('c', { pitS: past.pitS + 20, pitBoxS: boxS + 3 * BOX_SLOT_M, pitLane: 'work', pitPhase: 'toBox' });
+  assert.ok(20 < RETURN_CLEARANCE_M, 'test zakłada bolid w zasięgu RETURN_CLEARANCE_M');
+  assert.equal(ctrl.canSwitchToFast(past, [past, aheadWork]), false, 'pas roboczy zajęty przed');
+  // Bolid tuż za wracającym na pasie roboczym (w zasięgu RETURN_MERGE_BEHIND_M) — wracający czeka.
+  const behindWork = car('d', { pitS: past.pitS - 30, pitBoxS: boxS - 4 * BOX_SLOT_M, pitLane: 'work', pitPhase: 'toBox' });
+  assert.equal(ctrl.canSwitchToFast(past, [past, behindWork]), false, 'bolid na pasie roboczym 30 m za blokuje zsunięcie');
+  // Bolid 30 m za na pasie szybkim może zmienić pas na roboczy i dogonić wracającego w trakcie zsunięcia.
+  const behindFast = car('e', { pitS: past.pitS - 30, pitBoxS: boxS + 2 * BOX_SLOT_M, pitLane: 'fast', pitPhase: 'toBox' });
+  assert.equal(ctrl.canSwitchToFast(past, [past, behindFast]), false, 'bolid na pasie szybkim tuż za blokuje zsunięcie');
+  // Dalej za strefą zsunięcia (> RETURN_MERGE_BEHIND_M) — nie blokuje.
+  const farBehind = car('f', { pitS: past.pitS - RETURN_MERGE_BEHIND_M - 10, pitBoxS: boxS - 8 * BOX_SLOT_M, pitLane: 'work', pitPhase: 'toBox' });
+  assert.equal(ctrl.canSwitchToFast(past, [past, farBehind]), true, 'bolid daleko za nie blokuje');
+  // Stanący w boksie (faza inna niż exiting) — nie wraca.
+  const stopping = car('a', { pitS: boxS + 10, pitBoxS: boxS, pitLane: 'work', pitPhase: 'stopping' });
   assert.equal(ctrl.canSwitchToFast(stopping, [stopping]), false, 'stojący nie wraca');
 });
 
@@ -107,7 +127,7 @@ for (const id of ['circuit-01', 'circuit-02']) {
     const geometry = loadGeometry(id);
     const track = { id, name: id, country: 'XX', length: geometry.length, laps: 12,
       character: 'power' as const, geometry, sourcePath: '' };
-    const game = new Game(track, DRIVERS, TEAMS);
+    const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
     const inner = game as any;
     let pitPitContacts = 0;
     game.bus.on('carContact', ({ aId, bId }) => {

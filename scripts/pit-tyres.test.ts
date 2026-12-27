@@ -13,6 +13,7 @@ import { AMBIENT_TEMP } from '../src/physics/constants';
 import { TrackFrame } from '../src/physics/TrackFrame';
 import {
   PIT_APPROACH_M,
+  PIT_ENTRY_DECEL,
   PIT_LANE_SPEED,
   PIT_QUEUE_DECEL,
   PIT_QUEUE_GAP_M,
@@ -119,7 +120,7 @@ test('pit lane: limit hamowania przed wjazdem schodzi do prędkości pit lane', 
   car.trackDistance = 60 - PIT_APPROACH_M - 50;
   assert.equal(ctl.approachCap(car), Infinity, 'daleko przed wjazdem brak limitu');
   car.trackDistance = 59.5;
-  assert.ok(Math.abs(ctl.approachCap(car) - Math.sqrt(PIT_LANE_SPEED ** 2 + 2 * 30 * 0.5)) < 1e-6);
+  assert.ok(Math.abs(ctl.approachCap(car) - Math.sqrt(PIT_LANE_SPEED ** 2 + 2 * PIT_ENTRY_DECEL * 0.5)) < 1e-6);
 });
 
 test('pit lane: mapowanie linii pit lane na tor główny zachowuje wjazd i wyjście', () => {

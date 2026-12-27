@@ -28,8 +28,7 @@ index.html            # <div id="app"> + main.ts
 vite.config.ts        # port 5173, host true
 package.json          # dev/build/preview/typecheck
 scripts/
-  check-svg.mjs       # debug tokenów d=""
-  check-svg2.mjs      # debug svg-path-parser
+  *.test.ts           # testy node:test (npm test)
   e2e-test.ts         # playwright: canvas/leaderboard/HUD/screenshot
 src/
   main.ts             # new App()
@@ -44,7 +43,6 @@ src/
     TrackBuilder.ts     # buildTrackGeometry: flatten → styczne/krzywizna →
                         #   sektory, timing, startLine, limits, bounds
     TrackGeometry.ts    # typy: TrackPoint, Sector, TimingPoint, Limits, Geometry
-    TrackProjection.ts  # projectPosition, positionAtDistance
     TrackValidator.ts   # validateTrackGeometry (errors/warnings)
     svg/
       circuit-01.svg    # "Aurora Ring" (power) — 12 komend, 6×A
@@ -85,7 +83,6 @@ App.ts → ui/{AppLayout,RaceHUD,Leaderboard,DriverPanel,ControlsPanel}
 App.ts → data/{drivers,teams}.ts → drivers/Driver.ts, teams/Team.ts
 TrackBuilder.ts → TrackLoader.ts (parseSvg, parsePathData, flattenPath)
 TrackData.ts → TrackValidator.ts
-TrackProjection.ts → TrackGeometry.ts   (póki co nieużywany)
 ```
 
 ---
@@ -153,8 +150,6 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
   unless pole jest wprost na obiekcie — w praktyce `TEAMS` ma je, więc
   `entry.team.constructor` zwraca string `AUR` ✅ (działa), ALE mylić się
   może z `constructor` jako nazwą pola — zostawić lub zweryfikować.
-- `TrackProjection.projectPosition` — wyszukiwanie binarne z heurystyką
-  `proj > 0` jest podejrzane (nie jest poprawne na pętli); do poprawy w ETapie 2/3.
 - `TrackBuilder.computeSectors` — sektory dzielą tor na 3 równe części
   dystansu (OK dla demo, ale etapy F1 mają równe czasowo-sektorowe; zostawić).
 - `flattenPath` case `M/m`: relative `m` dodaje `a[0]` do `cx` — poprawnie,
@@ -170,7 +165,6 @@ Wszystkie pozycje krytyczne ETAPU 1 zostały zrealizowane.
 | `src/tracks/TrackBuilder.ts` | geometry budowy | ✅ |
 | `src/tracks/TrackData.ts` | buildTrack | ✅ |
 | `src/tracks/TrackValidator.ts` | walidacja | ✅ |
-| `src/tracks/TrackProjection.ts` | rzutowanie pozycji | ⚠ binarny search podejrzany (ETAP 2) |
 | `src/rendering/TrackRenderer.ts` | render toru | ✅ renderTrackOnly() |
 | `src/rendering/Camera.ts` | world↔screen, fitBounds | ✅ sesja 3 |
 | `src/rendering/CarRenderer.ts` | kropki + interpolacja + hit-test | ✅ sesja 3 |
@@ -426,3 +420,22 @@ Szczegóły: `RAPORT_ETAP7B.md`. Testy: `npm test` (112), `npm run test:e2e`.
 - Napis przed startem: „Sezon: N rund, każdy tor raz.”. Status w trakcie: „Runda X/N”.
 - Testy: `npm test` 113/113 (kalendarz dla 1, 4 i 6 torów; sezon kończy się po ostatnim torze). E2E OK, build OK.
 - Otwarte: kolejność torów w kalendarzu jest stała (wg listy); brak losowania.
+
+---
+## 20. ETAP 9 — ziarno wyścigów, powrót z pit lane bez kontaktów, porządki — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP9.md`; audyty w `ANALYSIS.md` / `ANALYSIS_2.md` (dziennik naprawy §7).
+Testy: `npm test` 113/113, typecheck czysty, build OK.
+
+- Porządki: usunięto `TrackProjection.ts`, 8 skryptów debug, deps `dompurify` + `svg-path-parser`
+  — projekt bez zależności runtime; `MathUtils` przycięty do 3 eksportów (`seededRandom` wrócił z etap9).
+- Etap 9 (patch `d0e9ebf`): deterministyczne ziarno (`GameOptions.seed`, `rollRace`, forma kierowcy
+  ±1,5 % przyczepności w zakręcie); wcześniejszy powrót na pas szybki po opuszczeniu własnego boksu;
+  `PIT_ENTRY_DECEL` 30→12; `queueCap` po aktualnej prędkości; hint projekcji w pit lane.
+- Naprawa kontaktów w pit lane (sesja naprawcza): `RETURN_ENTRY_CLEARANCE_M = 80` (wracający czeka,
+  gdy bolid planujący postój jest < 80 m od wjazdu) + `RETURN_MERGE_BEHIND_M = 70` (tylne okno 70 m
+  na obu pasach — zmiana pasa w trakcie zsunięcia) — kontakty circuit-02 6→0, Monza 1→0.
+- Testy: wszystkie wyścigi z `TEST_SEED = 1`; asercje importują stałe z `PitStops` zamiast literałów.
+
+Otwarte: seed niewidoczny w UI / niezapisywany na rundę sezonu (plan naprawy krok 7); DNF/timeout
+(słabość #1); mieszane scale `pitS`/`pitBoxS` (#2); lista słabości: `ANALYSIS_2.md` §5.

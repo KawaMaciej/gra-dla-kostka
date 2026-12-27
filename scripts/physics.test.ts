@@ -179,7 +179,7 @@ test('TrackFrame: rzut punktu osi daje d≈0 i s zgodne z dystansem', () => {
 
 for (const id of TRACK_IDS) {
   test(`${id}: bolidy jadą po całej szerokości toru, nie wypadają z asfaltu (2 okrążenia)`, () => {
-    const game = new Game(makeTrack(id, 2), DRIVERS, TEAMS);
+    const game = new Game(makeTrack(id, 2), DRIVERS, TEAMS, { seed: TEST_SEED });
     const inner = game as any;
     inner._state.phase = 'racing';
     let time = 0;
