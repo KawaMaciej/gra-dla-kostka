@@ -12,6 +12,9 @@ const { SimulationClock } = await import('../src/core/SimulationClock');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 const build = loadGeometry;
 
 const DT = 1 / 120;
@@ -20,7 +23,7 @@ function newRace() {
   const geometry = build('circuit-01');
   const track = { id: 't', name: 't', country: 'XX', length: geometry.length, laps: 12,
     character: 'power' as const, geometry, sourcePath: '' };
-  const game = new Game(track, DRIVERS, TEAMS);
+  const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
   const inner = game as any;
   inner._state.phase = 'racing';
   let time = 0;

@@ -12,13 +12,7 @@
     "test:e2e": "tsx scripts/e2e-test.ts",
     "perf": "tsx scripts/perf.ts"
   },
-  "dependencies": {
-    "dompurify": "^3.2.5",
-    "svg-path-parser": "^1.1.0"
-  },
   "devDependencies": {
-    "@types/dompurify": "^3.2.0",
-    "@types/svg-path-parser": "^1.1.4",
     "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.7.3",

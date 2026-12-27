@@ -26,7 +26,7 @@ import type { RaceState, CarState } from './GameState';
 import type { Track } from '../tracks/Track';
 import type { Driver } from '../drivers/Driver';
 import type { Team } from '../teams/Team';
-import { clamp } from '../utils/MathUtils';
+import { clamp, seededRandom } from '../utils/MathUtils';
 import type { TrackPoint } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { PhysicsEngine } from '../physics/PhysicsEngine';
@@ -38,6 +38,11 @@ import { Timing } from '../race/Timing';
 import { PitStopController, buildPitLayout, planPitStop } from '../race/PitStops';
 import type { TimingEvent } from '../race/Timing';
 import { assignPositions } from '../race/Classification';
+
+/** Opcje wyścigu. `seed` pozwala odtworzyć wyścig (testy); bez niego ziarno jest losowe. */
+export interface GameOptions {
+  seed?: number;
+}
 
 export class Game {
   readonly bus: EventBus<GameEvents>;
@@ -57,11 +62,13 @@ export class Game {
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
   private activeContacts = new Set<string>();
+  private raceSeed = 0;
+  private raceForm = new Map<string, number>();
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
 
-  constructor(track: Track, drivers: Driver[], teams: Team[]) {
+  constructor(track: Track, drivers: Driver[], teams: Team[], options: GameOptions = {}) {
     this.track = track;
     this.bus = new EventBus<GameEvents>();
     this.clock = new SimulationClock(120);
@@ -84,6 +91,7 @@ export class Game {
       this._state.cars.set(driver.id, car);
     }
 
+    this.rollRace(options.seed ?? newRaceSeed());
     this.positionCarsOnGrid();
 
     this.loop = new GameLoop(this.clock, {
@@ -144,6 +152,18 @@ export class Game {
     this.onFrame = null;
   }
 
+  /** Ziarno bieżącego wyścigu (do odtworzenia przez `new Game(..., { seed })`). */
+  get seed(): number {
+    return this.raceSeed;
+  }
+
+  /** Losuje formę kierowców dla wyścigu z ziarna. Kolejność kierowców z `driverMap` jest stała. */
+  private rollRace(seed: number): void {
+    this.raceSeed = seed >>> 0 || 1;
+    const rng = seededRandom(this.raceSeed);
+    this.raceForm = new Map([...this.driverMap.keys()].map((id) => [id, (rng() * 2 - 1) * RACE_FORM_SPREAD]));
+  }
+
   restart(): void {
     this.loop.stop();
     this.clock.reset();
@@ -155,6 +175,8 @@ export class Game {
     this.physics = new PhysicsEngine(this.frame);
     this.ai.reset();
     this.activeContacts = new Set();
+    // Każdy restart to nowy wyścig: nowe ziarno, więc wynik się nie powtarza.
+    this.rollRace(newRaceSeed());
     this.positionCarsOnGrid();
     this.bus.emit('raceRestarted', {});
     this.start();
@@ -208,7 +230,7 @@ export class Game {
       // Fizyka: bolid startuje z postoju; linia jazdy i profil zależą od kierowcy i zespołu.
       this.physics.attach(car, {
         spec: team?.car ?? DEFAULT_CAR_SPEC,
-        factors: driverFactors(driver),
+        factors: driverFactors(driver, this.raceForm.get(car.driverId) ?? 0),
         laneBias: laneBiasFor(i),
       });
       i++;
@@ -532,6 +554,17 @@ function sampleAtDistance(points: TrackPoint[], targetDist: number): TrackPoint 
  * Zapas jest konieczny przy uproszczonym modelu opony i sterowaniu — bez niego
  * bolidy przy granicy przyczepności tracą panowanie (patrz RAPORT_ETAP2.md).
  */
+/**
+ * Zmienność dnia kierowcy w każdym wyścigu (±, mnożnik przyczepności w zakręcie). Losowana
+ * z ziarna wyścigu, więc kolejność kierowców w tym samym torze różni się między wyścigami.
+ */
+const RACE_FORM_SPREAD = 0.015;
+
+/** Nowe ziarno wyścigu (losowe przy każdym uruchomieniu i restarcie). */
+function newRaceSeed(): number {
+  return (Math.floor(Math.random() * 0x100000000) >>> 0) || 1;
+}
+
 const CORNER_MARGIN_BASE = 0.6;
 /** Uszkodzenia (ETAP 5): próg zbliżania (m/s), utrata stanu tech. na m/s ponad progiem, minimum. */
 const DAMAGE_THRESHOLD_MS = 6;
@@ -540,11 +573,11 @@ const MIN_TECH_CONDITION = 0.6;
 const CORNER_MARGIN_SKILL = 0.1;
 
 /** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */
-function driverFactors(driver: Driver | undefined): ProfileDriverFactors {
+function driverFactors(driver: Driver | undefined, form: number): ProfileDriverFactors {
   const braking = clamp((driver?.attributes.braking ?? 50) / 100, 0, 1);
   const cornering = clamp((driver?.attributes.cornering ?? 50) / 100, 0, 1);
   return {
-    corner: CORNER_MARGIN_BASE + CORNER_MARGIN_SKILL * cornering,
+    corner: clamp(CORNER_MARGIN_BASE + CORNER_MARGIN_SKILL * cornering + form, 0, 1),
     braking: 0.9 + 0.1 * braking,
   };
 }

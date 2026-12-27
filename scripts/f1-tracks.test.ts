@@ -13,6 +13,9 @@ const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 // Długości z pliku źródłowego GeoJSON (m): Monza 5786, Spa 6978; tolerancja 1,5 %.
 const EXPECTED = { 'circuit-03': 5786, 'circuit-04': 6978 } as const;
 
@@ -45,7 +48,7 @@ for (const id of Object.keys(EXPECTED)) {
     const geometry = loadGeometry(id);
     const track = { id, name: id, country: 'XX', length: geometry.length, laps: 12,
       character: 'technical' as const, geometry, sourcePath: '' };
-    const game = new Game(track, DRIVERS, TEAMS);
+    const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
     const inner = game as any;
     let pitPit = 0;
     game.bus.on('carContact', ({ aId, bId }) => {

@@ -151,7 +151,9 @@ export class PhysicsEngine {
     if (!rt.pit) throw new Error(`Bolid ${car.driverId} nie jest w pit lane`);
     const frame = lane === 'work' ? rt.pit.workFrame : rt.pit.frame;
     const v = car.vehicle;
-    const proj = frame.project(v.x, v.y);
+    // Ramki obu pasów mają ten sam układ punktów: szukamy w pobliżu bieżącego indeksu, bo globalna
+    // projekcja w pobliżu wjazdu potrafi trafić w odległy fragment pętli (bolid stawał w miejscu).
+    const proj = frame.project(v.x, v.y, rt.index);
     const L = frame.length;
     const s = proj.s > L / 2 ? proj.s - L : proj.s;
     rt.frame = frame;

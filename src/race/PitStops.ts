@@ -24,7 +24,7 @@ import { WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
 /** Hamowanie na torze przed wjazdem (m/s²), by zdjąć prędkość do limitu pit lane. */
-export const PIT_ENTRY_DECEL = 30;
+export const PIT_ENTRY_DECEL = 12;
 /** Hamowanie w pit lane przed boksem (m/s²) — profil prędkości na linii pit lane. */
 export const PIT_BOX_DECEL = 12;
 /** Standardowy postój (s): zmiana opon i naprawa. */
@@ -44,6 +44,8 @@ export const BOX_SLOT_M = 8;
 export const BOX_SLOTS = 20;
 /** Odstęp (m) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
 export const PIT_QUEUE_GAP_M = 14;
+/** Ile metrów przed wracającym bolidem na pasie roboczym musi być wolne przy powrocie na pas szybki. */
+export const RETURN_CLEARANCE_M = 40;
 /** Hamowanie w kolejce pit lane (m/s²) — zapas względem realnego hamowania. */
 export const PIT_QUEUE_DECEL = 5;
 const STOPPED_SPEED = 0.6;
@@ -158,10 +160,19 @@ export class PitStopController {
    */
   canSwitchToFast(car: CarState, cars: Iterable<CarState>): boolean {
     if (car.pitLane !== 'work' || car.pitPhase !== 'exiting') return false;
-    if (car.pitS < this.layout.fastStopS - 0.5) return false;
+    // Po wymianie opon wraca od razu, gdy opuścił własny boks (nie czeka na koniec strefy),
+    // żeby nie zostawać na pasie roboczym za bolidami stojącymi w kolejnych boksach.
+    if (car.pitS < car.pitBoxS + BOX_TOLERANCE_M + 2) return false;
     for (const other of cars) {
-      if (other === car || !other.inPit || other.retired || other.pitLane !== 'fast') continue;
-      if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
+      if (other === car || !other.inPit || other.retired) continue;
+      if (other.pitLane === 'fast') {
+        // Bolid na pasie szybkim obok lub tuż za wracającym: wjazd na jego linię to kolizja.
+        if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
+      } else if (other.pitS >= car.pitS - PIT_QUEUE_GAP_M && other.pitS <= car.pitS + RETURN_CLEARANCE_M) {
+        // Bolid na pasie roboczym tuż za lub przed wracającym (np. wjeżdżający do boksu): przecięcie
+        // linii w jego pobliżu grozi kontaktem, więc czeka, aż pas będzie wolny.
+        return false;
+      }
     }
     return true;
   }
@@ -196,7 +207,12 @@ export class PitStopController {
       if (other.pitPhase === 'toBox') {
         // Zatrzyma się w swoim boksie (albo dalej, jeśli już go minął). Boks przeliczony na skalę toru.
         const stopAt = Math.max(other.trackDistance, this.mapToMain(other.pitBoxS));
-        cap = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.trackDistance - PIT_QUEUE_GAP_M));
+        const predicted = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.trackDistance - PIT_QUEUE_GAP_M));
+        // Bolid zwalniający przed boksem może stanąć wcześniej niż przewidywano, więc ograniczamy też
+        // jego bieżącą prędkością. Stojący bolid nie zmienia przewidywania (inaczej dwa stojące by się blokowały).
+        const gapNow = Math.max(0, other.trackDistance - car.trackDistance - PIT_QUEUE_GAP_M);
+        const current = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * gapNow);
+        cap = other.speed > STOPPED_SPEED ? Math.min(predicted, current) : predicted;
       } else {
         const g = Math.max(0, gap - PIT_QUEUE_GAP_M);
         cap = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * g);

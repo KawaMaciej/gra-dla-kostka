@@ -28,6 +28,9 @@ const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 // ── Mieszanki i opony ─────────────────────────────────────────────────────────
 
 test('mieszanki: SOFT daje więcej przyczepności na swoim optimum niż HARD', () => {
@@ -259,7 +262,7 @@ function runRace(id: string): RaceRun {
   const geometry = loadGeometry(id);
   const track = { id, name: id, country: 'XX', length: geometry.length, laps: 12,
     character: 'power' as const, geometry, sourcePath: '' };
-  const game = new Game(track, DRIVERS, TEAMS);
+  const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
   const inner = game as any;
   inner._state.phase = 'racing';
   const mainFrame = new TrackFrame(geometry);

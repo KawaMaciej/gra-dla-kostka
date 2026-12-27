@@ -17,6 +17,9 @@ import { Game } from '../src/core/Game';
 import { DRIVERS } from '../src/data/drivers';
 import { TEAMS } from '../src/data/teams';
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 const DT = 1 / 120;
 const SUB = 1 / 480;
 const FUEL = 110;

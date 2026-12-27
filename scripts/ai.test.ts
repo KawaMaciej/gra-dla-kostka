@@ -17,6 +17,9 @@ const { Game } = await import('../src/core/Game');
 const { DRIVERS } = await import('../src/data/drivers');
 const { TEAMS } = await import('../src/data/teams');
 
+/** Stałe ziarno wyścigów w testach: wynik jest powtarzalny (demo losuje ziarno przy każdym wyścigu). */
+const TEST_SEED = 1;
+
 /** Bolid na prostej: pozycja świata = (x, y), kierunek 0 rad (w prawo). */
 function carAt(id: string, x: number, y: number, vx: number, vy = 0, lapsCompleted = 0): CarState {
   const car = makeCarState(id, 3);
@@ -70,7 +73,7 @@ test('banda: bolid nie wyjeżdża poza asfalt w pełnym wyścigu (circuit-01, 2 
   const geometry = loadGeometry('circuit-01');
   const track = { id: 'circuit-01', name: 'c', country: 'XX', length: geometry.length, laps: 2,
     character: 'power' as const, geometry, sourcePath: '' };
-  const game = new Game(track, DRIVERS, TEAMS);
+  const game = new Game(track, DRIVERS, TEAMS, { seed: TEST_SEED });
   const inner = game as any;
   inner._state.phase = 'racing';
   let t = 0;
