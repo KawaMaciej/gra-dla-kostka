@@ -97,7 +97,7 @@ looks like a genuine bug in the new logic.
 | 2 | Pit-lane coordinate scales mixed (`pitS` vs `pitBoxS`), `WORK_ZONE_HALF_M` duplication | **Resolved (etap 11)** — `WORK_ZONE_HALF_M` derived from `BOX_SLOTS × BOX_SLOT_M` in `PitLanes.ts` (re-exported from `PitStops`); `queueCap` rewritten in pure pit-lane scale; scale semantics documented on `PitLaneLayout` / `CarState.pitS` / `mapToMain`. See `RAPORT_ETAP11.md` |
 | 3 | `Game.ts` god object | **Worse** — 563 → ~606 lines; seed/rollRace logic added there |
 | 4 | Dead code & unused data model | **Mostly resolved** (TrackProjection, MathUtils, deps, debug scripts). Still unused: driver attributes `pace`/`consistency`/`reaction`/`riskTolerance`/`wetWeatherSkill`, car-spec `referenceSpeed`/`aeroConfig`/`coolingEfficiency`, `sanitizeCarSpec`, `buildAllTracks`, DRS/safety-car types, hardcoded weather |
-| 5 | No config layer; conflicting fuel models (1.8 vs 2.6 kg/lap; UI hardcodes 110) | **Still open** |
+| 5 | No config layer; conflicting fuel models (1.8 vs 2.6 kg/lap; UI hardcodes 110) | **Partially resolved (etap 12)** — central `src/config/settings.ts` (race form, damage/DNF, pit stop times, fuel) wired into Game/PitStops/GameState/DriverPanel; fuel capacity single-sourced. Remaining: refuel target still a flat 2.6 kg/lap vs per-meter burn in physics; app-level settings (persistence, seed UI) not created |
 | 6 | Track re-rendered every frame; per-frame/per-tick allocations | **Still open** |
 | 7 | Physics smells (per-tick impulse, world-space friction, no reverse at standstill) | **Still open** |
 | 8 | TrackLoader/Builder smells (DOMParser stub, silent command skip, validation discarded in App) | **Still open** |

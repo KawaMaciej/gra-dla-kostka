@@ -474,3 +474,18 @@ Szczegóły: `RAPORT_ETAP11.md`. Testy: `npm test` 117/117, typecheck czysty, bu
 
 Otwarte: `mapToMain` dalej liniowe (świadomy kompromis); seed niewidoczny w UI (plan krok 7);
 lista słabości: `ANALYSIS_2.md` §5.
+
+## 23. ETAP 12 — plik konfiguracyjny (słabość #5, częściowo) — ZROBIONE
+
+- Nowy `src/config/settings.ts` — centralny plik ustawień rozgrywki, sekcje: forma dnia
+  (`RACE_FORM_SPREAD`), uszkodzenia/DNF (`DAMAGE_*`, `CRASH_RETIRE_MS`, `RETIRE_TECH_CONDITION`,
+  `STUCK_*`), pit stop (`PIT_STOP_S`, `PIT_REPAIR_*`, próg naprawy) i paliwo
+  (`FUEL_CAPACITY_KG`, `FUEL_PER_LAP_KG`, `FUEL_RESERVE_KG`). Nagłówek mapuje, gdzie zostają
+  stałe fizyczne (physics/constants.ts, DriverController, PitLanes/PitStops).
+- `Game.ts` i `PitStops.ts` importują stałe z configu; `PitStops` re-eksportuje je dla zgodności
+  importów w testach. `GameState` (domyślny bak) i `DriverPanel` (pasek paliwa) korzystają z
+  `FUEL_CAPACITY_KG` zamiast zaszytego 110.
+- Weryfikacja: `npm test` 117/117, typecheck czysty, build OK.
+- Otwarte: cel tankowania nadal płaskie 2,6 kg/okr. vs zużycie 0,0006 kg/m w fizyce (~2,3–3,5
+  kg/okr. zależnie od toru) — poprawka zmieniłaby masy bolidów, osobny krok; ustawienia
+  aplikacji (persystencja sezonu, widoczne ziarno) jeszcze nie istnieją.

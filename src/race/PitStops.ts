@@ -20,6 +20,16 @@ import type { TrackGeometry } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
 import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
+import {
+  FUEL_CAPACITY_KG,
+  FUEL_PER_LAP_KG,
+  FUEL_RESERVE_KG,
+  PIT_REPAIR_LONG,
+  PIT_REPAIR_STANDARD,
+  PIT_REPAIR_THRESHOLD,
+  PIT_STOP_LONG_S,
+  PIT_STOP_S,
+} from '../config/settings';
 
 /**
  * Stałe geometrii boksu żyją w PitLanes (jedno źródło prawdy dla pasa roboczego i strefy).
@@ -27,22 +37,27 @@ import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes
  */
 export { BOX_SLOT_M, BOX_SLOTS } from './PitLanes';
 
+/**
+ * Czasy postoju, naprawy i model paliwa żyją w `src/config/settings.ts` (centralny plik
+ * konfiguracyjny). Re-eksport zachowuje dotychczasowe ścieżki importu (testy).
+ */
+export {
+  FUEL_CAPACITY_KG,
+  FUEL_PER_LAP_KG,
+  FUEL_RESERVE_KG,
+  PIT_REPAIR_LONG,
+  PIT_REPAIR_STANDARD,
+  PIT_REPAIR_THRESHOLD,
+  PIT_STOP_LONG_S,
+  PIT_STOP_S,
+} from '../config/settings';
+
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
 /** Hamowanie na torze przed wjazdem (m/s²), by zdjąć prędkość do limitu pit lane. */
 export const PIT_ENTRY_DECEL = 12;
 /** Hamowanie w pit lane przed boksem (m/s²) — profil prędkości na linii pit lane. */
 export const PIT_BOX_DECEL = 12;
-/** Standardowy postój (s): zmiana opon i naprawa. */
-export const PIT_STOP_S = 2.5;
-/** Długi postój (s): 3× standardowy; daje większą naprawę. */
-export const PIT_STOP_LONG_S = 3 * PIT_STOP_S;
-/** Naprawa przy standardowym postoju (przyrost stanu technicznego). */
-export const PIT_REPAIR_STANDARD = 0.05;
-/** Naprawa przy długim postoju. */
-export const PIT_REPAIR_LONG = 0.4;
-/** Poniżej tego stanu technicznego serwis wybiera długi postój. */
-export const PIT_REPAIR_THRESHOLD = 0.9;
 /** Tolerancja zatrzymania w boksie (m) i prędkość uznawana za postój (m/s). */
 const BOX_TOLERANCE_M = 2;
 /** Odstęp (m, skala pit lane) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
@@ -68,10 +83,6 @@ export const PIT_QUEUE_DECEL = 5;
 const STOPPED_SPEED = 0.6;
 /** Odległość (m) przed wjazdem, od której bolid zaczyna hamować na torze. */
 export const PIT_APPROACH_M = 300;
-/** Paliwo na okrążenie (kg) i rezerwa — do obliczenia tankowania. */
-const FUEL_PER_LAP_KG = 2.6;
-const FUEL_RESERVE_KG = 2;
-const FUEL_CAPACITY_KG = 110;
 
 /** Plan pit stopu dla bolidu o indeksie `gridIndex`: po którym okrążeniu i jaka mieszanka. */
 export function planPitStop(gridIndex: number, totalLaps: number): { afterLap: number; compound: TyreCompound } {

@@ -1,0 +1,81 @@
+/**
+ * Centralny plik konfiguracyjny — ustawienia gry i jej systemów rozgrywki (słabość #5 z ANALYSIS_2).
+ *
+ * Co tu należy i czego tu NIE ma:
+ *  - TU: reguły rozgrywki strojone pod doświadczenie gry — uszkodzenia/DNF, czasy i serwis
+ *    pit stopów, model paliwa, zmienność formy dnia. Zmiana wartości tutaj zmienia balans
+ *    gry, nie fizykę.
+ *  - POZOSTAŁE MODUŁY — stałe fizyczne / geometria systemów:
+ *    - `src/physics/constants.ts` — masa, opony, kolizje, profile, asystenci (GRAVITY,
+ *      FUEL_BURN_PER_METER, COLLISION_*, FOLLOW_*, ...),
+ *    - `src/physics/DriverController.ts` — sterowanie bolidem AI (SPEED_GAIN, hamowanie),
+ *    - `src/race/PitLanes.ts` / `src/race/PitStops.ts` — geometria i dynamika pit lane
+ *      (prędkości, hamowania, odstępy kolejki, strefa boksów).
+ *
+ * Ustawienia APLIKACJI (persystencja sezonu, widoczne ziarno w UI, trudność) jeszcze nie
+ * istnieją — to kolejne wpisy na listę słabości (ANALYSIS_2 §5 #11 i plan krok 7).
+ */
+
+// ---------------------------------------------------------------------------
+// Wyścig — forma dnia kierowcy
+// ---------------------------------------------------------------------------
+
+/**
+ * Zmienność dnia kierowcy w każdym wyścigu (±, mnożnik przyczepności w zakręcie). Losowana
+ * z ziarna wyścigu, więc kolejność kierowców w tym samym torze różni się między wyścigami.
+ */
+export const RACE_FORM_SPREAD = 0.015;
+
+// ---------------------------------------------------------------------------
+// Uszkodzenia i rewelacje (DNF) — ETAP 5 i 10
+// ---------------------------------------------------------------------------
+
+/** Prędkość zbliżenia (m/s), powyżej której bolid zaczyna tracić stan techniczny. */
+export const DAMAGE_THRESHOLD_MS = 6;
+/** Utrata stanu technicznego na każdy m/s zbliżenia ponad próg. */
+export const DAMAGE_PER_MS = 0.0008;
+/** Minimalny stan techniczny — uszkodzenia nie niszczą bolidu poniżej tej wartości. */
+export const MIN_TECH_CONDITION = 0.6;
+/** Cios z prędkości zbliżenia ≥ tej wartości (m/s) od razu niszczy bolid (DNF). */
+export const CRASH_RETIRE_MS = 40;
+/** techCondition poniżej tej wartości (skumulowane uszkodzenia) — rewelacja (DNF). */
+export const RETIRE_TECH_CONDITION = 0.65;
+/** Prędkość (m/s) poniżej której bolid na torze głównym uważany jest za „utknięty”. */
+export const STUCK_SPEED_MS = 1;
+/** Czas (s symulacji) ciągłej jazdy poniżej STUCK_SPEED_MS — timeout utknięcia (DNF). */
+export const STUCK_TIMEOUT_S = 20;
+
+// ---------------------------------------------------------------------------
+// Pit stop — czas postoju i serwis (geometria/dynamika pit lane: PitStops.ts)
+// ---------------------------------------------------------------------------
+
+/** Standardowy postój (s): zmiana opon i naprawa. */
+export const PIT_STOP_S = 2.5;
+/** Długi postój (s): 3× standardowy; daje większą naprawę. */
+export const PIT_STOP_LONG_S = 3 * PIT_STOP_S;
+/** Naprawa przy standardowym postoju (przyrost stanu technicznego). */
+export const PIT_REPAIR_STANDARD = 0.05;
+/** Naprawa przy długim postoju. */
+export const PIT_REPAIR_LONG = 0.4;
+/** Poniżej tego stanu technicznego serwis wybiera długi postój. */
+export const PIT_REPAIR_THRESHOLD = 0.9;
+
+// ---------------------------------------------------------------------------
+// Paliwo — model tankowania w postoju (zużycie w trakcie jazdy: physics/constants.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * Pojemność baku (kg) — JEDNO źródło prawdy: domyślny stan bolidu (GameState), tankowanie
+ * (PitStops) i pasek UI (DriverPanel). Dawniej zaszyta w trzech miejscach.
+ */
+export const FUEL_CAPACITY_KG = 110;
+/**
+ * Zakładane zużycie na okrążenie (kg) — cel tankowania w postoju.
+ * UWAGA (konflikt odnotowany w ANALYSIS_2 #5): realne zużycie w fizyce to
+ * FUEL_BURN_PER_METER (0,0006 kg/m) × długość okrążenia, czyli ~2,3 kg na krótkich torach
+ * i ~3,5 kg na długich — ta stała jest globalnym przybliżeniem. Wyliczanie celu tankowania
+ * z rzeczywistego zużycia na torze to osobny krok (zmieniłby masy bolidów i strojenie wyścigów).
+ */
+export const FUEL_PER_LAP_KG = 2.6;
+/** Rezerwa paliwa doliczana przy tankowaniu na ostatnie okrążenia (kg). */
+export const FUEL_RESERVE_KG = 2;

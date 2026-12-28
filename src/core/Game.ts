@@ -38,6 +38,16 @@ import { Timing } from '../race/Timing';
 import { PitStopController, buildPitLayout, planPitStop } from '../race/PitStops';
 import type { TimingEvent } from '../race/Timing';
 import { assignPositions } from '../race/Classification';
+import {
+  CRASH_RETIRE_MS,
+  DAMAGE_PER_MS,
+  DAMAGE_THRESHOLD_MS,
+  MIN_TECH_CONDITION,
+  RACE_FORM_SPREAD,
+  RETIRE_TECH_CONDITION,
+  STUCK_SPEED_MS,
+  STUCK_TIMEOUT_S,
+} from '../config/settings';
 
 /** Opcje wyścigu. `seed` pozwala odtworzyć wyścig (testy); bez niego ziarno jest losowe. */
 export interface GameOptions {
@@ -598,30 +608,13 @@ function sampleAtDistance(points: TrackPoint[], targetDist: number): TrackPoint 
  * Zapas jest konieczny przy uproszczonym modelu opony i sterowaniu — bez niego
  * bolidy przy granicy przyczepności tracą panowanie (patrz RAPORT_ETAP2.md).
  */
-/**
- * Zmienność dnia kierowcy w każdym wyścigu (±, mnożnik przyczepności w zakręcie). Losowana
- * z ziarna wyścigu, więc kolejność kierowców w tym samym torze różni się między wyścigami.
- */
-const RACE_FORM_SPREAD = 0.015;
-
 /** Nowe ziarno wyścigu (losowe przy każdym uruchomieniu i restarcie). */
 function newRaceSeed(): number {
   return (Math.floor(Math.random() * 0x100000000) >>> 0) || 1;
 }
 
+// Ustawienia uszkodzeń/DNF i formy dnia: `src/config/settings.ts` (centralny plik konfiguracyjny).
 const CORNER_MARGIN_BASE = 0.6;
-/** Uszkodzenia (ETAP 5): próg zbliżania (m/s), utrata stanu tech. na m/s ponad progiem, minimum. */
-const DAMAGE_THRESHOLD_MS = 6;
-const DAMAGE_PER_MS = 0.0008;
-const MIN_TECH_CONDITION = 0.6;
-/** Cios z prędkości zbliżenia ≥ tej wartości (m/s) od razu niszczy bolid (DNF). */
-const CRASH_RETIRE_MS = 40;
-/** techCondition poniżej tej wartości (skumulowane uszkodzenia) — rewelacja (DNF). */
-const RETIRE_TECH_CONDITION = 0.65;
-/** Prędkość (m/s) poniżej której bolid na torze głównym uważany jest za „utknięty”. */
-const STUCK_SPEED_MS = 1;
-/** Czas (s symulacji) ciągłej jazdy poniżej STUCK_SPEED_MS — timeout utknięcia (DNF). */
-const STUCK_TIMEOUT_S = 20;
 const CORNER_MARGIN_SKILL = 0.1;
 
 /** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */

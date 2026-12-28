@@ -12,6 +12,7 @@
 import { Vector2 } from '../utils/Vector2';
 import { makeVehicleState, type VehicleState } from '../physics/VehicleDynamics';
 import { STARTING_COMPOUND, type TyreCompound } from '../physics/Tyres';
+import { FUEL_CAPACITY_KG } from '../config/settings';
 
 // ── Fazy wyścigu ─────────────────────────────────────────────────────────────
 
@@ -193,7 +194,7 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
     currentSector: 0,
     tireWear: 0,
     tireTemp: 80,
-    fuel: 110,
+    fuel: FUEL_CAPACITY_KG,
     techCondition: 1,
     tyreCompound: STARTING_COMPOUND,
     nextCompound: STARTING_COMPOUND,

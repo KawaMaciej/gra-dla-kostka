@@ -4,6 +4,7 @@
 
 import type { Driver } from '../drivers/Driver';
 import type { Team } from '../teams/Team';
+import { FUEL_CAPACITY_KG } from '../config/settings';
 
 /** Czas sektora do wyświetlenia: `best` koloruje fioletem (rekord wyścigu) lub zielenią (najlepszy osobisty). */
 export interface SectorPanelData {
@@ -235,8 +236,8 @@ export class DriverPanel {
     this.elTireWearBar.style.width = `${wearPct}%`;
     this.elTireWearBar.className   = `stat-bar ${wearPct > 70 ? 'red' : wearPct > 40 ? 'yellow' : 'green'}`;
 
-    // Paliwo (110 kg max)
-    const fuelPct = Math.min((data.fuel / 110) * 100, 100);
+    // Paliwo (maks. z config: FUEL_CAPACITY_KG)
+    const fuelPct = Math.min((data.fuel / FUEL_CAPACITY_KG) * 100, 100);
     this.elFuelVal.innerHTML = `${data.fuel.toFixed(1)}<span class="stat-unit">kg</span>`;
     this.elFuelBar.style.width = `${fuelPct}%`;
     this.elFuelBar.className   = `stat-bar ${fuelPct < 20 ? 'red' : fuelPct < 40 ? 'yellow' : 'blue'}`;
