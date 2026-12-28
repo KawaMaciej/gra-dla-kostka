@@ -17,10 +17,17 @@ import { Vector2 } from '../utils/Vector2';
 
 /** Odsunięcie pasa roboczego od pasa szybkiego (m), w stronę boksów. */
 export const WORK_LANE_OFFSET_M = 6;
-/** Długość narastania / opadania przesunięcia (m). */
+/** Długość narastania / opadania przesunięcia (m, skala pit lane). */
 export const WORK_RAMP_M = 25;
-/** Połowa strefy boksów (m): 20 boksów co 8 m → ±80 m od środka. Musi zgadzać się z PitStops. */
-export const WORK_ZONE_HALF_M = 80;
+/** Liczba boksów w strefie serwisowej (jedno źródło prawdy — PitStops re-eksportuje). */
+export const BOX_SLOTS = 20;
+/** Rozstaw boksów wzdłuż linii pit lane (m, skala pit lane). */
+export const BOX_SLOT_M = 8;
+/**
+ * Połowa strefy boksów (m, skala pit lane): WYPROWADZONA z BOX_SLOTS × BOX_SLOT_M / 2,
+ * więc nie da się jej rozsynchronizować z rozstawem boksu (dawniej zaszyta 80 + test pilnujący).
+ */
+export const WORK_ZONE_HALF_M = (BOX_SLOTS * BOX_SLOT_M) / 2;
 
 /** Płynne przejście 0→1 na [0,1] (smoothstep). */
 export function smoothstep(x: number): number {

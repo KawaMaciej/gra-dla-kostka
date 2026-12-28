@@ -19,7 +19,13 @@ import type { CarState } from '../core/GameState';
 import type { TrackGeometry } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
-import { WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
+import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
+
+/**
+ * Stałe geometrii boksu żyją w PitLanes (jedno źródło prawdy dla pasa roboczego i strefy).
+ * Re-eksport zachowuje dotychczasowe ścieżki importu (`PitStops`).
+ */
+export { BOX_SLOT_M, BOX_SLOTS } from './PitLanes';
 
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
@@ -39,12 +45,9 @@ export const PIT_REPAIR_LONG = 0.4;
 export const PIT_REPAIR_THRESHOLD = 0.9;
 /** Tolerancja zatrzymania w boksie (m) i prędkość uznawana za postój (m/s). */
 const BOX_TOLERANCE_M = 2;
-/** Każdy bolid ma własny boks: 20 slotów rozstawionych co BOX_SLOT_M metrów wzdłuż pit lane. */
-export const BOX_SLOT_M = 8;
-export const BOX_SLOTS = 20;
-/** Odstęp (m) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
+/** Odstęp (m, skala pit lane) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
 export const PIT_QUEUE_GAP_M = 14;
-/** Ile metrów przed wracającym bolidem na pasie roboczym musi być wolne przy powrocie na pas szybki. */
+/** Ile metrów (skala pit lane) przed wracającym bolidem na pasie roboczym musi być wolne przy powrocie na pas szybki. */
 export const RETURN_CLEARANCE_M = 40;
 /**
  * Zapas (m, skala toru głównego) od wjazdu do pit lane: bolid planujący postój, który jest bliżej
@@ -77,25 +80,33 @@ export function planPitStop(gridIndex: number, totalLaps: number): { afterLap: n
   return { afterLap, compound };
 }
 
-/** Geometria pit lane przygotowana do fizyki i mapowania na tor główny. */
+/**
+ * Geometria pit lane przygotowana do fizyki i mapowania na tor główny.
+ *
+ * Dwie skale dystansów (ETAP 11 — ujednolicone oznaczenia):
+ *  - skala pit lane (metry wzdłuż linii pit lane, 0 na wjazde, `pitLength` na wyjściu):
+ *    `pitLength`, `boxS`, `fastStopS` oraz `CarState.pitS` / `CarState.pitBoxS`,
+ *  - skala toru głównego (oś toru): `entryS`, `exitS`, `mainLength` oraz `CarState.trackDistance`.
+ * Jednostkowe przejście między skalami: `mapToMain` / `scale` (PitStopController).
+ */
 export interface PitLaneLayout {
   /** Ramka linii pit lane (zamknięta pętla z odcinkiem zamykającym daleko od linii). */
   frame: TrackFrame;
   /** Limit prędkości po wyjściu z boksu: stały PIT_LANE_SPEED na całej linii (m/s). */
   exitProfile: Float64Array;
-  /** Dystans na torze głównym: wjazd i wyjście. */
+  /** Dystans na TORZE GŁÓWNYM: wjazd i wyjście. */
   entryS: number;
   exitS: number;
-  /** Długość części roboczej pit lane (m) — od wjazdu do wyjścia. */
+  /** Długość części roboczej pit lane (m, skala PIT LANE) — od wjazdu do wyjścia. */
   pitLength: number;
-  /** Dystans na linii pit lane środka strefy boksów (m). */
+  /** Dystans na linii pit lane środka strefy boksów (m, skala PIT LANE). */
   boxS: number;
   /** Długość toru głównego (m). */
   mainLength: number;
   /** Ramka pasa roboczego (ETAP 7-a): ta sama indeksacja co `frame`, przesunięta w strefie boksów. */
   workFrame: TrackFrame;
   /**
-   * Koniec strefy zmiany pasów (m): tu pas roboczy znów pokrywa się z szybkim.
+   * Koniec strefy zmiany pasów (m, skala PIT LANE): tu pas roboczy znów pokrywa się z szybkim.
    * Bolid jadący pasem szybkim, który nie zdążył zmienić pasa, zatrzymuje się dopiero tutaj.
    */
   fastStopS: number;
@@ -216,22 +227,27 @@ export class PitStopController {
    * bolidu na wspólnej linii pit lane. Bolid jadący do boksu traktowany jest jako zatrzymujący
    * się w swoim boksie (predykcja), a bolid stojący lub wyjeżdżający — po bieżącej prędkości.
    * Hamuje tak, by zatrzymać się PIT_QUEUE_GAP_M za nim.
+   *
+   * Cała kalkulacja w SKALI PIT LANE (ETAP 11): limity prędkości i hamowanie dotyczą ruchu
+   * po linii pit lane, więc dystans też liczymy po tej samej linii (`pitS`), a nie po zmapowanym
+   * dystansie toru głównego. Poprzednio mieszało to jednostki (luka w skali toru, prędkość w
+   * skali pit lane) i gubiło kolejność przy wyjściu pit lane przecinającym s = 0 toru głównego.
    */
   queueCap(car: CarState, cars: Iterable<CarState>): number {
     let best = Infinity;
     for (const other of cars) {
       if (other === car || !other.inPit || other.retired) continue;
       if (!this.sharesLine(car, other)) continue;
-      const gap = other.trackDistance - car.trackDistance;
+      const gap = other.pitS - car.pitS;
       if (gap <= 0) continue;
       let cap: number;
       if (other.pitPhase === 'toBox') {
-        // Zatrzyma się w swoim boksie (albo dalej, jeśli już go minął). Boks przeliczony na skalę toru.
-        const stopAt = Math.max(other.trackDistance, this.mapToMain(other.pitBoxS));
-        const predicted = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.trackDistance - PIT_QUEUE_GAP_M));
+        // Zatrzyma się w swoim boksie (albo dalej, jeśli już go minął) — oba w skali pit lane.
+        const stopAt = Math.max(other.pitS, other.pitBoxS);
+        const predicted = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.pitS - PIT_QUEUE_GAP_M));
         // Bolid zwalniający przed boksem może stanąć wcześniej niż przewidywano, więc ograniczamy też
         // jego bieżącą prędkością. Stojący bolid nie zmienia przewidywania (inaczej dwa stojące by się blokowały).
-        const gapNow = Math.max(0, other.trackDistance - car.trackDistance - PIT_QUEUE_GAP_M);
+        const gapNow = Math.max(0, gap - PIT_QUEUE_GAP_M);
         const current = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * gapNow);
         cap = other.speed > STOPPED_SPEED ? Math.min(predicted, current) : predicted;
       } else {
@@ -336,7 +352,12 @@ export class PitStopController {
     return this.signedToEntry(prevS) > 0 && this.signedToEntry(nowS) <= 0;
   }
 
-  /** Mapowanie położenia na linii pit lane na dystans toru głównego (między wjazdem a wyjściem). */
+  /**
+   * Mapowanie położenia na linii pit lane (skala pit lane) na dystans toru głównego (między
+   * wjazdem a wyjściem). Mapowanie liniowe (przybliżenie): proporcja sPit/pitLength rozłożona
+   * na oś toru między entryS a exitS. Linia pit lane jest dłuższa od cięciwy osi, ale na torach
+   * testowych stosunek długości pit lane do odcinka osi mieści się w 0,98-0,99.
+   */
   mapToMain(sPit: number): number {
     const span = (this.layout.exitS - this.layout.entryS + this.L) % this.L;
     const t = Math.min(1, Math.max(0, sPit / this.layout.pitLength));

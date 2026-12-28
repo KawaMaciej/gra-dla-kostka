@@ -62,6 +62,8 @@ export class Game {
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
   private activeContacts = new Set<string>();
+  /** Czas (s) przebyty przez bolid poniżej STUCK_SPEED_MS — detekcja utknięcia (DNF). */
+  private stuckTimers = new Map<string, number>();
   private raceSeed = 0;
   private raceForm = new Map<string, number>();
 
@@ -175,6 +177,7 @@ export class Game {
     this.physics = new PhysicsEngine(this.frame);
     this.ai.reset();
     this.activeContacts = new Set();
+    this.stuckTimers = new Map();
     // Każdy restart to nowy wyścig: nowe ziarno, więc wynik się nie powtarza.
     this.rollRace(newRaceSeed());
     this.positionCarsOnGrid();
@@ -285,11 +288,25 @@ export class Game {
     }
     this.activeContacts = activeNow;
 
+    // Detekcja utknięcia (DNF, ETAP 10): bolid na torze głównym poniżej STUCK_SPEED_MS
+    // przez STUCK_TIMEOUT_S traci szansę na dokończenie wyścigu. Pit lane i metę pomijamy.
+    for (const car of running) {
+      if (car.inPit || car.finishTime !== null) continue;
+      if (car.speed >= STUCK_SPEED_MS) {
+        this.stuckTimers.delete(car.driverId);
+        continue;
+      }
+      const stuck = (this.stuckTimers.get(car.driverId) ?? 0) + dt;
+      if (stuck >= STUCK_TIMEOUT_S) this.retire(car, 'stuck');
+      else this.stuckTimers.set(car.driverId, stuck);
+    }
+
         this.updateRanks();
     const anyRunning = [...this._state.cars.values()].some((c) => !c.retired && c.finishTime === null);
     if (!anyRunning) {
       this._state.phase = 'finished';
-      this.bus.emit('raceFinished', { order: this.finishOrder() });
+      const { order, dnf } = this.raceResult();
+      this.bus.emit('raceFinished', { order, dnf });
     }
     this.bus.emit('tick', { dt, simTime });
   }
@@ -300,9 +317,27 @@ export class Game {
    */
     /** Uszkodzenie po mocnym kontakcie: powyżej 3 m/s zbliżania, nie niżej niż MIN_TECH. */
   private applyDamage(car: CarState, closingSpeed: number): void {
+    // Pojedynczy kataklizmatyczny cios — natychmiastowa rewelacja (DNF).
+    if (closingSpeed >= CRASH_RETIRE_MS) {
+      car.techCondition = MIN_TECH_CONDITION;
+      this.retire(car, 'damage');
+      return;
+    }
     const excess = closingSpeed - DAMAGE_THRESHOLD_MS;
     if (excess <= 0) return;
     car.techCondition = Math.max(MIN_TECH_CONDITION, car.techCondition - DAMAGE_PER_MS * excess);
+    if (car.techCondition < RETIRE_TECH_CONDITION) this.retire(car, 'damage');
+  }
+
+  /**
+   * Wycofanie bolidu (DNF, ETAP 10): przestaje być tickowany (pętla `tick`, kolizje i AI
+   * pomijają `retired`), w klasyfikacji lduje na końcu, w wyniku sezonu trafia do `dnf`.
+   */
+  private retire(car: CarState, reason: 'damage' | 'stuck'): void {
+    if (car.retired || car.finishTime !== null) return;
+    car.retired = true;
+    this.stuckTimers.delete(car.driverId);
+    this.bus.emit('carRetired', { driverId: car.driverId, reason });
   }
 
   private tickCar(car: CarState, dt: number, simTime: number): void {
@@ -501,6 +536,15 @@ export class Game {
       .map((c) => c.driverId);
   }
 
+  /** Pełny wynik wyścigu (ETAP 10): ukończeni wg klasyfikacji + wycofani (DNF) wg klasyfikacji. */
+  raceResult(): { order: string[]; dnf: string[] } {
+    const sorted = this.getCarsSortedByRank();
+    return {
+      order: sorted.filter((c) => !c.retired && c.finishTime !== null).map((c) => c.driverId),
+      dnf: sorted.filter((c) => c.retired).map((c) => c.driverId),
+    };
+  }
+
   private updateRanks(): void {
     const cars = assignPositions(this._state.cars.values());
 
@@ -570,6 +614,14 @@ const CORNER_MARGIN_BASE = 0.6;
 const DAMAGE_THRESHOLD_MS = 6;
 const DAMAGE_PER_MS = 0.0008;
 const MIN_TECH_CONDITION = 0.6;
+/** Cios z prędkości zbliżenia ≥ tej wartości (m/s) od razu niszczy bolid (DNF). */
+const CRASH_RETIRE_MS = 40;
+/** techCondition poniżej tej wartości (skumulowane uszkodzenia) — rewelacja (DNF). */
+const RETIRE_TECH_CONDITION = 0.65;
+/** Prędkość (m/s) poniżej której bolid na torze głównym uważany jest za „utknięty”. */
+const STUCK_SPEED_MS = 1;
+/** Czas (s symulacji) ciągłej jazdy poniżej STUCK_SPEED_MS — timeout utknięcia (DNF). */
+const STUCK_TIMEOUT_S = 20;
 const CORNER_MARGIN_SKILL = 0.1;
 
 /** Mnożniki z atrybutów kierowcy (0..100 → 0..1). Lepszy kierowca hamuje później i trzyma większą przyczepność. */

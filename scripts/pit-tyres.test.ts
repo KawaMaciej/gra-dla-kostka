@@ -146,17 +146,17 @@ test('kolejka: bolid za stojącym bolidem hamuje do odstępu PIT_QUEUE_GAP_M', (
   const ctl = new PitStopController(layout!);
   const car: CarState = makeCarState('d1', 3);
   car.inPit = true;
-  car.trackDistance = 100;
+  car.pitS = 100;
   car.speed = 20;
   const front: CarState = makeCarState('d2', 3);
   front.inPit = true;
   front.pitPhase = 'stopping';
-  front.trackDistance = 130;
+  front.pitS = 130;
   front.speed = 0;
   const cap = ctl.queueCap(car, [car, front]);
   const expected = Math.sqrt(2 * PIT_QUEUE_DECEL * (30 - PIT_QUEUE_GAP_M));
   assert.ok(Math.abs(cap - expected) < 1e-9, `cap ${cap} ≠ ${expected}`);
-  front.trackDistance = 100 + PIT_QUEUE_GAP_M;
+  front.pitS = 100 + PIT_QUEUE_GAP_M;
   assert.equal(ctl.queueCap(car, [car, front]), 0, 'przy minimalnym odstępie stop');
 });
 
@@ -165,10 +165,10 @@ test('kolejka: bolid nie reaguje na bolid za sobą ani na bolid spoza pit lane',
   const ctl = new PitStopController(layout!);
   const car: CarState = makeCarState('d1', 3);
   car.inPit = true;
-  car.trackDistance = 100;
+  car.pitS = 100;
   const behind: CarState = makeCarState('d2', 3);
   behind.inPit = true;
-  behind.trackDistance = 90;
+  behind.pitS = 90;
   const onTrack: CarState = makeCarState('d3', 3);
   onTrack.trackDistance = 110;
   assert.equal(ctl.queueCap(car, [car, behind, onTrack]), Infinity);

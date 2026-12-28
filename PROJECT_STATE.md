@@ -439,3 +439,38 @@ Testy: `npm test` 113/113, typecheck czysty, build OK.
 
 Otwarte: seed niewidoczny w UI / niezapisywany na rundę sezonu (plan naprawy krok 7); DNF/timeout
 (słabość #1); mieszane scale `pitS`/`pitBoxS` (#2); lista słabości: `ANALYSIS_2.md` §5.
+
+## 21. ETAP 10 — DNF / timeout (słabość #1) — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP10.md`. Testy: `npm test` 116/116, typecheck czysty, build OK.
+
+- Triggery rewelacji w `Game`: kataklizmatyczny cios (`CRASH_RETIRE_MS = 40` m/s zbliżenia),
+  skumulowane uszkodzenia (`RETIRE_TECH_CONDITION = 0.65` — backstop) i timeout utknięcia
+  (`STUCK_SPEED_MS = 1` m/s przez `STUCK_TIMEOUT_S = 20` s; pit lane i meta wyłączone).
+  `retire()` emituje `carRetired { driverId, reason: 'damage' | 'stuck' }`.
+- `Game.raceResult()` → `{ order, dnf }`; `raceFinished` niesie obie listy; `Season.recordRace(order, dnf)`
+  waliduje pełne pokrycie (order ∪ dnf = wszyscy kierowcy dokładnie raz) i zapisuje `RaceResult.dnf`.
+- UI: tytuł rundy z sufiksem ` · DNF: <skróty>`.
+- Strojenie: próg 35 m/s zabijał 12/20 bolidów na Monzi (6 kontaktów ≥ progu × obie bolidy pary);
+  pomiar strat tech (max −0.054/wyścig) → próg podniesiony do 40.
+- Testy: `f1-tracks` DNF-aware (order+dnf pokrywają wszystkich, pit stop tylko dla finisherów);
+  `season` — 3 nowe testy (walidacja wyniku, rewelacja z ciosu, rewelacja z utknięcia).
+
+Otwarte: wycofany bolid to „duch” (inni jeżdżą przez zamierły wrak — świadomy kompromis);
+lista słabości: `ANALYSIS_2.md` §5.
+
+## 22. ETAP 11 — skale pit lane ujednolicone (słabość #2) — ZROBIONE
+
+Szczegóły: `RAPORT_ETAP11.md`. Testy: `npm test` 117/117, typecheck czysty, build OK.
+
+- `WORK_ZONE_HALF_M` wyprowadzone z `BOX_SLOTS × BOX_SLOT_M / 2` w `PitLanes.ts` (stałe boksu
+  przeniesione tam z `PitStops`, re-eksportowane dla zgodności importów) — rozsynchronizowanie
+  stałych stało się niemożliwe.
+- `queueCap` przepisany w całości na skalę pit lane (luka z `pitS`, nie z `trackDistance`) —
+  koniec mieszania jednostek i gubienia kolejności przy wyjściu pit lane przecinającym s = 0.
+- Dokumentacja skal: `PitLaneLayout`, `CarState.pitS`/`pitBoxS`, `mapToMain` (liniowe
+  przybliżenie, skala 0,98–0,99) i stałe kolejki (`PIT_QUEUE_GAP_M`, `RETURN_CLEARANCE_M`).
+- Testy: nowy test kolejki w skali pit lane; testy `pit-tyres` podpięte pod `pitS`.
+
+Otwarte: `mapToMain` dalej liniowe (świadomy kompromis); seed niewidoczny w UI (plan krok 7);
+lista słabości: `ANALYSIS_2.md` §5.

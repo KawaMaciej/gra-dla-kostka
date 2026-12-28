@@ -29,7 +29,21 @@ function car(id: string, over: Partial<CarState>): CarState {
 }
 
 test('pas roboczy: strefa boksów ma tyle samo miejsca co 20 boksów (stałe zgodne)', () => {
+  // Od ETAPU 11 WORK_ZONE_HALF_M jest wyprowadzone z BOX_SLOTS × BOX_SLOT_M — asercja zostaje
+  // jako strażnik, gdyby ktoś zaszył z powrotem sztywną wartość.
   assert.equal(WORK_ZONE_HALF_M, (BOX_SLOT_M * BOX_SLOTS) / 2);
+});
+
+test('kolejka: queueCap mierzy lukę po linii pit lane, nie po skali toru głównego (ETAP 11)', () => {
+  const { layout, ctrl } = layoutFor('circuit-01');
+  // Bolid stojący A 20 m przed B w skali pit lane; trackDistance celowo sprzeczne (A "za" B na osi
+  // toru — sygnatura wyjścia pit lane przecinającego s = 0 toru głównego, gdzie stare liczenie gubiło kolejność).
+  const a = car('a', { pitS: 120, pitBoxS: 120, pitPhase: 'stopping', speed: 0, trackDistance: layout.entryS + 100 });
+  const b = car('b', { pitS: 100, pitPhase: 'exiting', speed: 10, trackDistance: layout.entryS + 150 });
+  // Luka pit lane = 20 m, PIT_QUEUE_GAP_M = 14 → limit z hamowania 5 m/s²: sqrt(2·5·6) ≈ 7,75 m/s.
+  const cap = ctrl.queueCap(b, [a, b]);
+  assert.ok(Number.isFinite(cap), 'kolejka musi ograniczać prędkość nawet przy sprzecznych trackDistance');
+  assert.ok(Math.abs(cap - Math.sqrt(60)) < 1e-9, `cap=${cap}`);
 });
 
 test('pas roboczy: przesunięcie 0 na wjeździe i wyjściu, pełne 6 m w strefie boksów', () => {

@@ -75,8 +75,10 @@ export interface GameEvents extends EventMap {
   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
     /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };
-  /** Wyścig zakończony (ETAP 7-a): kolejność kierowców, którzy ukończyli wyścig. */
-  raceFinished: { order: string[] };
+  /** Wyścig zakończony (ETAP 7-a; DNF od ETAP 10): ukończeni wg kolejności mety + wycofani. */
+  raceFinished: { order: string[]; dnf: string[] };
   /** Dwa bolidy się skontaktowały (ETAP 4). */
   carContact: { aId: string; bId: string; closingSpeed: number };
+  /** Bolid wycofany z wyścigu (DNF, ETAP 10): awaria techniczna ('damage') lub utknięcie ('stuck'). */
+  carRetired: { driverId: string; reason: 'damage' | 'stuck' };
 }

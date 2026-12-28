@@ -44,7 +44,7 @@ for (const [id, expected] of Object.entries(EXPECTED)) {
 }
 
 for (const id of Object.keys(EXPECTED)) {
-  test(`wyścig ${id}: wszyscy kończą, każdy jeden pit stop, pit lane bez kontaktów`, () => {
+  test(`wyścig ${id}: finisherze kończą z jednym pit stopem, wycofani (DNF) pokrywają resztę, pit lane bez kontaktów`, () => {
     const geometry = loadGeometry(id);
     const track = { id, name: id, country: 'XX', length: geometry.length, laps: 12,
       character: 'technical' as const, geometry, sourcePath: '' };
@@ -68,11 +68,19 @@ for (const id of Object.keys(EXPECTED)) {
     }
     assert.equal(game.state.phase, 'finished', `${id}: wyścig nie zakończył się w 3000 s`);
     assert.equal(pitPit, 0, `${id}: kontakty w pit lane`);
-    assert.equal(entrySpeeds.length, DRIVERS.length, `${id}: nie wszyscy wjechali do pit lane`);
-    assert.ok(Math.max(...entrySpeeds) <= 36, `${id}: wjazd z ${Math.max(...entrySpeeds).toFixed(1)} m/s`);
+    assert.ok(entrySpeeds.length > 0 && Math.max(...entrySpeeds) <= 36,
+      `${id}: wjazd z ${Math.max(...entrySpeeds).toFixed(1)} m/s`);
+    // DNF (ETAP 10): na torach 'technical' dochodzi do kataklizmatycznych kontaktów (≥ 40 m/s
+    // zbliżenia), więc część bolidów legalitywnie nie dojedzie — wynik musi tetapć pełny.
+    const { order, dnf } = game.raceResult();
+    assert.equal(order.length + dnf.length, DRIVERS.length, `${id}: order + dnf nie pokrywają wszystkich`);
+    assert.equal(new Set([...order, ...dnf]).size, DRIVERS.length, `${id}: duplikaty w wyniku`);
+    assert.equal(dnf.length, [...game.state.cars.values()].filter((c) => c.retired).length,
+      `${id}: dnf ≠ liczba bolidów retired`);
     for (const c of game.state.cars.values()) {
-      assert.equal(c.pitStops, 1, `${id}: ${c.driverId} ma ${c.pitStops} postojów`);
       assert.ok(Number.isFinite(c.totalDistance) && Number.isFinite(c.speed), `${id}: NaN`);
+      // Wycofany bolid mógł nie zdążyć do pit lane; finisher zawsze jeden postój.
+      if (!c.retired) assert.equal(c.pitStops, 1, `${id}: ${c.driverId} ma ${c.pitStops} postojów`);
     }
   });
 }

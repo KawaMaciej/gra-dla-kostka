@@ -93,8 +93,8 @@ looks like a genuine bug in the new logic.
 
 | # | Weakness | Status |
 |---|---|---|
-| 1 | No DNF/timeout; `Season.recordRace` can record partial/empty results | **Still open** (top priority) |
-| 2 | Pit-lane coordinate scales mixed (`pitS` vs `pitBoxS`), `WORK_ZONE_HALF_M` duplication | **Still open** — etap9 touched `PitStops.ts` but neither scale nor the constant sync was fixed |
+| 1 | No DNF/timeout; `Season.recordRace` can record partial/empty results | **Resolved (etap 10)** — retirement triggers: catastrophic hit ≥ 40 m/s closing, techCondition < 0.65, stuck < 1 m/s for 20 s; `raceResult()` + `recordRace(order, dnf)` with full-coverage validation. See `RAPORT_ETAP10.md` |
+| 2 | Pit-lane coordinate scales mixed (`pitS` vs `pitBoxS`), `WORK_ZONE_HALF_M` duplication | **Resolved (etap 11)** — `WORK_ZONE_HALF_M` derived from `BOX_SLOTS × BOX_SLOT_M` in `PitLanes.ts` (re-exported from `PitStops`); `queueCap` rewritten in pure pit-lane scale; scale semantics documented on `PitLaneLayout` / `CarState.pitS` / `mapToMain`. See `RAPORT_ETAP11.md` |
 | 3 | `Game.ts` god object | **Worse** — 563 → ~606 lines; seed/rollRace logic added there |
 | 4 | Dead code & unused data model | **Mostly resolved** (TrackProjection, MathUtils, deps, debug scripts). Still unused: driver attributes `pace`/`consistency`/`reaction`/`riskTolerance`/`wetWeatherSkill`, car-spec `referenceSpeed`/`aeroConfig`/`coolingEfficiency`, `sanitizeCarSpec`, `buildAllTracks`, DRS/safety-car types, hardcoded weather |
 | 5 | No config layer; conflicting fuel models (1.8 vs 2.6 kg/lap; UI hardcodes 110) | **Still open** |
@@ -109,7 +109,7 @@ looks like a genuine bug in the new logic.
 
 ## 6. Future additions (unchanged from ANALYSIS.md, still valid)
 
-**Near-term:** DNF + result validation → pit-scale unification → offscreen track cache →
+**Near-term:** ~~DNF + result validation~~ (done, etap 10) → ~~pit-scale unification~~ (done, etap 11) → offscreen track cache →
 config layer → ESLint/Prettier + CI (test + typecheck + build) → test seam on `Game` instead of
 `(game as any)`.
 

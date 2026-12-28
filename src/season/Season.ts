@@ -1,9 +1,9 @@
 /**
  * Sezon (ETAP 7-a): kalendarz rund, punktacja po każdym wyścigu i tabela kierowców.
  *
- * Moduł jest czysty — nie zna UI ani fizyki. Dane wejściowe to kolejność na mecie
- * (`Game.finishOrder()`), wynik to stan sezonu. Punkty przyznawane są tylko za ukończenie
- * wyścigu; bolid wycofany nie dostaje punktów.
+ * Moduł jest czysty — nie zna UI ani fizyki. Dane wejściowe to wynik wyścigu
+ * (`Game.raceResult()`: kolejność mety + DNF), wynik to stan sezonu. Punkty przyznawane są
+ * tylko za ukończenie wyścigu; bolid wycofany (DNF) nie dostaje punktów.
  */
 
 /** Punktacja: miejsca 1–10 (25, 18, 15, 12, 10, 8, 6, 4, 2, 1); dalej 0. */
@@ -25,7 +25,7 @@ export function pointsFor(position: number): number {
   return POINTS_TABLE[position - 1] ?? 0;
 }
 
-/** Wynik jednej rundy: kolejność ukończenia (kierowcy wycofani nie występują). */
+/** Wynik jednej rundy: ukończeni + wycofani (DNF) — razem pokrywają wszystkich kierowców. */
 export interface RaceResult {
   /** Numer rundy, od 1. */
   round: number;
@@ -33,6 +33,8 @@ export interface RaceResult {
   trackIndex: number;
   /** Kierowcy, którzy ukończyli wyścig, w kolejności mety. */
   order: string[];
+  /** Kierowcy wycofani (DNF, ETAP 10) — bez punktów. */
+  dnf: string[];
 }
 
 /** Wiersz tabeli sezonu. */
@@ -87,21 +89,26 @@ export class Season {
   }
 
   /**
-   * Zapisuje wynik następnej rundy. `order` to kolejność na mecie; kierowcy spoza listy
-   * lub powtórzeni są odrzucani, bo oznaczałoby to błąd w danych wyścigu.
+   * Zapisuje wynik następnej rundy. `order` to kolejność na mecie, `dnf` kierowcy wycofani
+   * (ETAP 10). Obie listy razem muszą pokrywać dokładnie raz wszystkich kierowców — wynik
+   * niekompletny (np. niedokończony wyścig) jest błędem danych i zostaje odrzucony.
    */
-  recordRace(order: readonly string[]): RaceResult {
+  recordRace(order: readonly string[], dnf: readonly string[] = []): RaceResult {
     if (this.isComplete) throw new Error('Sezon jest już zakończony');
     const seen = new Set<string>();
-    for (const id of order) {
+    for (const id of [...order, ...dnf]) {
       if (!this.drivers.has(id)) throw new Error(`Nieznany kierowca w wyniku: ${id}`);
       if (seen.has(id)) throw new Error(`Kierowca ${id} występuje dwa razy`);
       seen.add(id);
+    }
+    if (seen.size !== this.drivers.size) {
+      throw new Error(`Wynik niekompletny: brakuje ${this.drivers.size - seen.size} kierowców`);
     }
     const result: RaceResult = {
       round: this.results.length + 1,
       trackIndex: this.calendar[this.results.length],
       order: [...order],
+      dnf: [...dnf],
     };
     this.results.push(result);
     return result;

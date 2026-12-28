@@ -122,7 +122,7 @@ export class App {
 
     this.game = new Game(this.track, DRIVERS, TEAMS);
     this.game.onFrame = (alpha) => this.render(alpha);
-    this.game.bus.on('raceFinished', ({ order }) => this.onRaceFinished(order));
+    this.game.bus.on('raceFinished', ({ order, dnf }) => this.onRaceFinished(order, dnf));
 
     // Log okrążeń w konsoli
     this.game.bus.on('lapCompleted', ({ driverId, lap, lapTime }) => {
@@ -169,10 +169,10 @@ export class App {
   }
 
   /** Po mecie: zapis punktów w sezonie i wynik rundy do panelu. */
-  private onRaceFinished(order: string[]): void {
+  private onRaceFinished(order: string[], dnf: string[]): void {
     const season = this.season;
     if (!season || season.isComplete) return;
-    const result = season.recordRace(order);
+    const result = season.recordRace(order, dnf);
     this.roundRecorded = true;
     const track = TRACK_SVG_SOURCES[result.trackIndex];
     const rows = order.slice(0, 10).map((id, i) => ({
@@ -181,7 +181,10 @@ export class App {
       team: this.game.getTeamByDriver(id)!,
       points: pointsFor(i + 1),
     }));
-    this.lastRace = { title: `Runda ${result.round}/${season.roundCount} · ${track.name}`, rows };
+    const dnfNames = dnf.map((id) => this.game.getDriver(id)?.abbrev ?? id).join(', ');
+    const title = `Runda ${result.round}/${season.roundCount} · ${track.name}` +
+      (dnf.length ? ` · DNF: ${dnfNames}` : '');
+    this.lastRace = { title, rows };
     this.renderSeason();
   }
 

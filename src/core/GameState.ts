@@ -95,7 +95,7 @@ export interface CarState {
   pitStopAfterLap: number;
   /** Pozostały czas postoju w boksie (s). */
   pitStopTimer: number;
-  /** Dystans na linii pit lane środka boksu tego zespołu (m). */
+  /** Dystans na linii pit lane środka boksu tego zespołu (m, skala PIT LANE — jak pitS). */
   pitBoxS: number;
   /** Pas pit lane, na którym jedzie bolid (ETAP 7-a). */
   pitLane: PitLane;
