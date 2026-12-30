@@ -29,6 +29,15 @@ export const BOX_SLOT_M = 8;
  */
 export const WORK_ZONE_HALF_M = (BOX_SLOTS * BOX_SLOT_M) / 2;
 
+/**
+ * Połowa strefy boksów dla dowolnej liczby slotów (m, skala pit lane). Domyślnie
+ * WORK_ZONE_HALF_M (20 slotów); wyścigi z innym składką gridu przekazują własną liczbę
+ * (np. 22 bolidy F1 2026 potrzebują 22 unikalnych boksów — modulo 20 zdublowałoby boksy).
+ */
+export function workZoneHalf(slots: number): number {
+  return (slots * BOX_SLOT_M) / 2;
+}
+
 /** Płynne przejście 0→1 na [0,1] (smoothstep). */
 export function smoothstep(x: number): number {
   const t = Math.min(1, Math.max(0, x));
@@ -39,9 +48,9 @@ export function smoothstep(x: number): number {
  * Przesunięcie pasa roboczego (m) w punkcie `sPit` linii pit lane. Zero poza strefą
  * z narastaniem, pełne WORK_LANE_OFFSET_M w strefie boksów.
  */
-export function workLaneOffsetAt(sPit: number, boxS: number): number {
-  const up = smoothstep((sPit - (boxS - WORK_ZONE_HALF_M - WORK_RAMP_M)) / WORK_RAMP_M);
-  const down = smoothstep(((boxS + WORK_ZONE_HALF_M + WORK_RAMP_M) - sPit) / WORK_RAMP_M);
+export function workLaneOffsetAt(sPit: number, boxS: number, zoneHalf: number = WORK_ZONE_HALF_M): number {
+  const up = smoothstep((sPit - (boxS - zoneHalf - WORK_RAMP_M)) / WORK_RAMP_M);
+  const down = smoothstep(((boxS + zoneHalf + WORK_RAMP_M) - sPit) / WORK_RAMP_M);
   return WORK_LANE_OFFSET_M * Math.min(up, down);
 }
 
@@ -50,9 +59,9 @@ export function workLaneOffsetAt(sPit: number, boxS: number): number {
  * Liczba punktów, kolejność i dystanse są zachowane, więc profil prędkości policzony
  * dla pasa szybkiego pasuje indeksowo także do pasa roboczego.
  */
-export function buildWorkLaneGeometry(fast: TrackGeometry, boxS: number): TrackGeometry {
+export function buildWorkLaneGeometry(fast: TrackGeometry, boxS: number, zoneHalf: number = WORK_ZONE_HALF_M): TrackGeometry {
   const points: TrackPoint[] = fast.points.map((p) => {
-    const off = workLaneOffsetAt(p.distance, boxS);
+    const off = workLaneOffsetAt(p.distance, boxS, zoneHalf);
     return {
       ...p,
       position: new Vector2(p.position.x + p.normal.x * off, p.position.y + p.normal.y * off),

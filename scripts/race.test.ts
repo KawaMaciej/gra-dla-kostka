@@ -211,23 +211,23 @@ function runFullRace(): RaceRun {
   return cachedRun;
 }
 
-test('wyścig: 20 bolidów startuje i każdy wykonuje ruch', () => {
+test('wyścig: wszyscy bolidi startują i każdy wykonuje ruch', () => {
   const { game, startDistances } = runFullRace();
-  assert.equal(game.state.cars.size, 20);
+  assert.equal(game.state.cars.size, DRIVERS.length);
   for (const car of game.state.cars.values()) {
     const moved = car.totalDistance - startDistances.get(car.driverId)!;
     assert.ok(moved > 1000, `${car.driverId} przejechał tylko ${moved.toFixed(0)} m`);
   }
 });
 
-test('wyścig: pozycje to permutacja 1..20 zgodna z dystansem', () => {
+test('wyścig: pozycje to permutacja 1..N zgodna z dystansem', () => {
   const { game } = runFullRace();
   const cars = game.getCarsSortedByRank();
-  assert.deepEqual(cars.map((c) => c.position_rank), Array.from({ length: 20 }, (_, i) => i + 1));
+  assert.deepEqual(cars.map((c) => c.position_rank), Array.from({ length: DRIVERS.length }, (_, i) => i + 1));
   const finished = cars.filter((c) => c.finishTime !== null);
   const running = cars.filter((c) => c.finishTime === null);
   assert.ok(finished.length > 0);
-  assert.equal(finished.length + running.length, 20);
+  assert.equal(finished.length + running.length, DRIVERS.length);
   for (let i = 1; i < running.length; i++) {
     assert.ok(running[i - 1].totalDistance >= running[i].totalDistance);
   }

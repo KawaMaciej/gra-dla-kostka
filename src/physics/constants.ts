@@ -110,5 +110,24 @@ export const FOLLOW_MAX_BRAKE = 25;
 /** Odległość wzdłużna (m), w której bolid stojący obok blokuje stronę do zmiany toru. */
 export const ALONGSIDE_M = 8;
 
+// ── ETAP 13: zdecydowane wyprzedzanie (budżet boczny od krawędzi asfaltu) ────────
+
+/** Minimalne wolne miejsce po stronie (m), by zacząć zdecydowane wyprzedzanie (musi wynosić z korytarza). */
+export const OVERTAKE_COMMIT_MIN_M = 4.4;
+/** Boczne przesunięcie (m) zdecydowanego wyprzedzania — pół szerokości korytarza (2·CAR_RADIUS+1) z marginesem. */
+export const OVERTAKE_COMMIT_SHIFT_M = 4.7;
+/** Wolne miejsce (m) po stronie manewru wymagane w trakcie trwania (zamiast progu startu — histereza). */
+export const OVERTAKE_COMMIT_ROOM_M = 2;
+/** Czas (s) trwania zdecydowanego wyprzedzania — po nim manewr się wygasza. */
+export const OVERTAKE_COMMIT_TIMEOUT_S = 8;
+/** Cel dalej niż ten dystans (m) przed sobą = manewr przerwany (wygrany albo porzucony). */
+export const OVERTAKE_GIVE_UP_M = 80;
+/** Check krzywizny przed startem manewru na dystansie (m) — wyjście z zakrętu albo prosta. */
+export const OVERTAKE_AHEAD_M = 100;
+/** Spadek krzywizny (1/m) w zasięgu OVERTAKE_AHEAD_M liczący się jako „wyjście z zakrętu”. */
+export const OVERTAKE_EXIT_DROP = 0.004;
+/** Krzywizna (1/m) poniżej której odcinek przed sobą uznawany jest za wystarczająco prosty. */
+export const OVERTAKE_STRAIGHT_KAPPA = 0.002;
+
 /** Odstęp (m) bandy od krawędzi asfaltu — bolid nie przekracza tej linii (ETAP 4). */
 export const BARRIER_MARGIN_M = 0.3;

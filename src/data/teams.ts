@@ -1,12 +1,16 @@
+
 import type { Team } from '../teams/Team';
 import type { CarSpecification } from '../teams/CarSpecification';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 
 /**
- * 10 fikcyjnych zespołów + 20 kierowców.
+ * Oficjalne zespoły Formuły 1 — sezon 2026.
  *
- * Kolory są dobrane tak, aby na ciemnym tle Canvas 2D każdy był rozróżnialny.
- * Numery kierowców są unikalne (1–99).
+ * 11 zespołów, 22 kierowców.
+ *
+ * ID zespołów muszą odpowiadać teamId w drivers.ts.
+ * Parametry samochodów są wartościami symulacyjnymi,
+ * a nie oficjalnymi danymi technicznymi FIA.
  */
 
 interface TeamSeed {
@@ -21,107 +25,219 @@ interface TeamSeed {
 }
 
 const TEAM_SEEDS: TeamSeed[] = [
+  // ==========================================
+  // MCLAREN
+  // ==========================================
   {
-    id: 'team-aurora',
-    name: 'Aurora Racing',
-    color: '#e63946',
-    accentColor: '#f4a8a8',
+    id: 'McLaren',
+    name: 'McLaren Mastercard F1 Team',
+    color: '#ff8000',
+    accentColor: '#ffc266',
     country: 'GB',
-    constructor: 'AUR',
-    driverIds: ['drv-aur-01', 'drv-aur-02'],
-    car: { mass: 795, power: 525_000, dragCoefficient: 0.72, downforceCoefficient: 2.5 },
+    constructor: 'MCL',
+    driverIds: ['drv-mcl-01', 'drv-mcl-02'],
+    car: {
+      mass: 768,
+      power: 560_000,
+      dragCoefficient: 0.69,
+      downforceCoefficient: 2.85,
+    },
   },
+
+  // ==========================================
+  // MERCEDES
+  // ==========================================
   {
-    id: 'team-meridian',
-    name: 'Meridian GP',
-    color: '#2a9d8f',
-    accentColor: '#8fd4cb',
+    id: 'Mercedes-AMG Petronas F1 Team',
+    name: 'Mercedes-AMG Petronas F1 Team',
+    color: '#00d2be',
+    accentColor: '#8ffff0',
     country: 'DE',
     constructor: 'MER',
     driverIds: ['drv-mer-01', 'drv-mer-02'],
-    car: { mass: 800, power: 520_000, dragCoefficient: 0.78, downforceCoefficient: 2.3 },
+    car: {
+      mass: 770,
+      power: 558_000,
+      dragCoefficient: 0.70,
+      downforceCoefficient: 2.82,
+    },
   },
+
+  // ==========================================
+  // RED BULL RACING
+  // ==========================================
   {
-    id: 'team-vortex',
-    name: 'Vortex Motorsport',
-    color: '#f4a261',
-    accentColor: '#f7c59f',
+    id: 'Oracle Red Bull Racing',
+    name: 'Oracle Red Bull Racing',
+    color: '#3671c6',
+    accentColor: '#8bb8ff',
+    country: 'AT',
+    constructor: 'RBR',
+    driverIds: ['drv-red-01', 'drv-red-02'],
+    car: {
+      mass: 769,
+      power: 557_000,
+      dragCoefficient: 0.68,
+      downforceCoefficient: 2.87,
+    },
+  },
+
+  // ==========================================
+  // FERRARI
+  // ==========================================
+  {
+    id: 'Ferrari',
+    name: 'Scuderia Ferrari HP',
+    color: '#e80020',
+    accentColor: '#ff8585',
     country: 'IT',
-    constructor: 'VOX',
-    driverIds: ['drv-vor-01', 'drv-vor-02'],
-    car: { mass: 792, power: 530_000, dragCoefficient: 0.7, downforceCoefficient: 2.6 },
+    constructor: 'FER',
+    driverIds: ['drv-fer-01', 'drv-fer-02'],
+    car: {
+      mass: 770,
+      power: 558_000,
+      dragCoefficient: 0.70,
+      downforceCoefficient: 2.84,
+    },
   },
+
+  // ==========================================
+  // WILLIAMS
+  // ==========================================
   {
-    id: 'team-obsidian',
-    name: 'Obsidian Works',
-    color: '#264653',
-    accentColor: '#6c8a96',
-    country: 'FR',
-    constructor: 'OBS',
-    driverIds: ['drv-obs-01', 'drv-obs-02'],
-    car: { mass: 805, power: 515_000, dragCoefficient: 0.8, downforceCoefficient: 2.2 },
+    id: 'Atlassian Williams Racing',
+    name: 'Atlassian Williams Racing',
+    color: '#1868db',
+    accentColor: '#8dbbff',
+    country: 'GB',
+    constructor: 'WIL',
+    driverIds: ['drv-wil-01', 'drv-wil-02'],
+    car: {
+      mass: 772,
+      power: 552_000,
+      dragCoefficient: 0.68,
+      downforceCoefficient: 2.70,
+    },
   },
+
+  // ==========================================
+  // RACING BULLS
+  // ==========================================
   {
-    id: 'team-halcyon',
-    name: 'Halcyon Dynamics',
-    color: '#8ecae6',
-    accentColor: '#cfe6f2',
-    country: 'JP',
-    constructor: 'HAL',
-    driverIds: ['drv-hal-01', 'drv-hal-02'],
-    car: { mass: 798, power: 522_000, dragCoefficient: 0.74, downforceCoefficient: 2.4 },
+    id: 'Visa Cash App Racing Bulls',
+    name: 'Visa Cash App Racing Bulls',
+    color: '#6692ff',
+    accentColor: '#b7caff',
+    country: 'IT',
+    constructor: 'RBC',
+    driverIds: ['drv-rb-01', 'drv-rb-02'],
+    car: {
+      mass: 773,
+      power: 550_000,
+      dragCoefficient: 0.71,
+      downforceCoefficient: 2.75,
+    },
   },
+
+  // ==========================================
+  // ASTON MARTIN
+  // ==========================================
   {
-    id: 'team-kestrel',
-    name: 'Kestrel Performance',
-    color: '#e9c46a',
-    accentColor: '#f2d99a',
-    country: 'NL',
-    constructor: 'KES',
-    driverIds: ['drv-kes-01', 'drv-kes-02'],
-    car: { mass: 797, power: 524_000, dragCoefficient: 0.73, downforceCoefficient: 2.45 },
+    id: 'Aston Martin Aramco F1 Team',
+    name: 'Aston Martin Aramco F1 Team',
+    color: '#00665e',
+    accentColor: '#6edbd0',
+    country: 'GB',
+    constructor: 'AMR',
+    driverIds: ['drv-ast-01', 'drv-ast-02'],
+    car: {
+      mass: 774,
+      power: 548_000,
+      dragCoefficient: 0.72,
+      downforceCoefficient: 2.76,
+    },
   },
+
+  // ==========================================
+  // HAAS
+  // ==========================================
   {
-    id: 'team-lycaena',
-    name: 'Lycaena Grand Prix',
-    color: '#9b5de5',
-    accentColor: '#c4a3f2',
-    country: 'ES',
-    constructor: 'LYC',
-    driverIds: ['drv-lyc-01', 'drv-lyc-02'],
-    car: { mass: 802, power: 518_000, dragCoefficient: 0.76, downforceCoefficient: 2.35 },
-  },
-  {
-    id: 'team-terra',
-    name: 'Terra Nova Racing',
-    color: '#f15bb5',
-    accentColor: '#f5a3d0',
-    country: 'ZA',
-    constructor: 'TER',
-    driverIds: ['drv-ter-01', 'drv-ter-02'],
-    car: { mass: 799, power: 521_000, dragCoefficient: 0.75, downforceCoefficient: 2.4 },
-  },
-  {
-    id: 'team-onyx',
-    name: 'Onyx Circuit',
-    color: '#00bbf9',
-    accentColor: '#7ad6f7',
+    id: 'TGR Haas F1 Team',
+    name: 'TGR Haas F1 Team',
+    color: '#b6babd',
+    accentColor: '#eeeeee',
     country: 'USA',
-    constructor: 'ONX',
-    driverIds: ['drv-onx-01', 'drv-onx-02'],
-    car: { mass: 801, power: 519_000, dragCoefficient: 0.77, downforceCoefficient: 2.3 },
+    constructor: 'HAA',
+    driverIds: ['drv-haa-01', 'drv-haa-02'],
+    car: {
+      mass: 775,
+      power: 547_000,
+      dragCoefficient: 0.73,
+      downforceCoefficient: 2.72,
+    },
   },
+
+  // ==========================================
+  // AUDI
+  // ==========================================
   {
-    id: 'team-crimson',
-    name: 'Crimson Arrow',
-    color: '#00f5d4',
-    accentColor: '#7ff5e0',
-    country: 'AU',
-    constructor: 'CRI',
-    driverIds: ['drv-cri-01', 'drv-cri-02'],
-    car: { mass: 796, power: 526_000, dragCoefficient: 0.71, downforceCoefficient: 2.55 },
+    id: 'Audi Revolut F1 Team',
+    name: 'Audi Revolut F1 Team',
+    color: '#e10600',
+    accentColor: '#ff7777',
+    country: 'DE',
+    constructor: 'AUD',
+    driverIds: ['drv-aud-01', 'drv-aud-02'],
+    car: {
+      mass: 772,
+      power: 551_000,
+      dragCoefficient: 0.71,
+      downforceCoefficient: 2.77,
+    },
+  },
+
+  // ==========================================
+  // ALPINE
+  // ==========================================
+  {
+    id: 'BWT Alpine F1 Team',
+    name: 'BWT Alpine F1 Team',
+    color: '#0093cc',
+    accentColor: '#ff91c8',
+    country: 'FR',
+    constructor: 'ALP',
+    driverIds: ['drv-alp-01', 'drv-alp-02'],
+    car: {
+      mass: 774,
+      power: 546_000,
+      dragCoefficient: 0.72,
+      downforceCoefficient: 2.73,
+    },
+  },
+
+  // ==========================================
+  // CADILLAC
+  // ==========================================
+  {
+    id: 'Cadillac Formula 1 Team',
+    name: 'Cadillac Formula 1 Team',
+    color: '#c5a45b',
+    accentColor: '#f0d99c',
+    country: 'USA',
+    constructor: 'CAD',
+    driverIds: ['drv-cad-01', 'drv-cad-02'],
+    car: {
+      mass: 778,
+      power: 542_000,
+      dragCoefficient: 0.75,
+      downforceCoefficient: 2.65,
+    },
   },
 ];
+
+// ==========================================
+// EXPORT TEAMS
+// ==========================================
 
 export const TEAMS: Team[] = TEAM_SEEDS.map((seed) => ({
   id: seed.id,
@@ -131,9 +247,28 @@ export const TEAMS: Team[] = TEAM_SEEDS.map((seed) => ({
   country: seed.country,
   constructor: seed.constructor,
   driverIds: seed.driverIds,
-  car: { ...DEFAULT_CAR_SPEC, ...seed.car },
+  car: {
+    ...DEFAULT_CAR_SPEC,
+    ...seed.car,
+  },
 }));
+
+// ==========================================
+// HELPERS
+// ==========================================
 
 export function getTeamById(id: string): Team | undefined {
   return TEAMS.find((t) => t.id === id);
+}
+
+export function getTeamByConstructor(
+  constructor: string
+): Team | undefined {
+  return TEAMS.find((t) => t.constructor === constructor);
+}
+
+export function getTeamByDriverId(
+  driverId: string
+): Team | undefined {
+  return TEAMS.find((t) => t.driverIds.includes(driverId));
 }

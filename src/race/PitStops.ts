@@ -19,7 +19,7 @@ import type { CarState } from '../core/GameState';
 import type { TrackGeometry } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
-import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, WORK_ZONE_HALF_M } from './PitLanes';
+import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, buildWorkLaneGeometry, workZoneHalf } from './PitLanes';
 import {
   FUEL_CAPACITY_KG,
   FUEL_PER_LAP_KG,
@@ -54,8 +54,8 @@ export {
 
 /** Limit prędkości w pit lane (m/s) — 80 km/h. */
 export const PIT_LANE_SPEED = 80 / 3.6;
-/** Hamowanie na torze przed wjazdem (m/s²), by zdjąć prędkość do limitu pit lane. */
-export const PIT_ENTRY_DECEL = 12;
+/** Hamowanie na torze przed wjazdem (m/s²), by zdjąć prędkość do limitu pit lane. Niższa niż realne hamowanie bolidu — zapas na opóźnienie regulatora przy śledzeniu krzywej i na lekkie kontakty tuż przed wjazdem (ETAP 13). */
+export const PIT_ENTRY_DECEL = 8;
 /** Hamowanie w pit lane przed boksem (m/s²) — profil prędkości na linii pit lane. */
 export const PIT_BOX_DECEL = 12;
 /** Tolerancja zatrzymania w boksie (m) i prędkość uznawana za postój (m/s). */
@@ -116,6 +116,10 @@ export interface PitLaneLayout {
   mainLength: number;
   /** Ramka pasa roboczego (ETAP 7-a): ta sama indeksacja co `frame`, przesunięta w strefie boksów. */
   workFrame: TrackFrame;
+  /** Liczba slotów boksów w strefie serwisowej (domyślnie BOX_SLOTS; grid 22 bolidów → 22 boksy). */
+  slots: number;
+  /** Połowa strefy boksów (m, skala PIT LANE) — wyprowadzona z `slots` (workZoneHalf). */
+  zoneHalf: number;
   /**
    * Koniec strefy zmiany pasów (m, skala PIT LANE): tu pas roboczy znów pokrywa się z szybkim.
    * Bolid jadący pasem szybkim, który nie zdążył zmienić pasa, zatrzymuje się dopiero tutaj.
@@ -139,21 +143,32 @@ export function buildPitProfile(frame: TrackFrame, boxS: number): Float64Array {
   return profile;
 }
 
-/** Układ pit lane z geometrii toru; null, gdy tor nie ma pit lane. */
-export function buildPitLayout(geometry: TrackGeometry): PitLaneLayout | null {
+/**
+ * Układ pit lane z geometrii toru; null, gdy tor nie ma pit lane. `slots` to liczba boksów
+ * w strefie serwisowej (domyślnie BOX_SLOTS = 20). Wyścig z większą składką gridu przekazuje
+ * własną liczbę slotów — dla 22 bolidów modulo 20 zdublowałoby boksy startowe (ETAP 13 / patch 11).
+ */
+export function buildPitLayout(geometry: TrackGeometry, slots: number = BOX_SLOTS): PitLaneLayout | null {
   const p = geometry.pitLane;
   if (!p.geometry) return null;
   const frame = new TrackFrame(p.geometry);
+  const zoneHalf = workZoneHalf(slots);
   return {
     frame,
-    workFrame: new TrackFrame(p.workGeometry ?? p.geometry),
-    fastStopS: p.boxPitDistance + WORK_ZONE_HALF_M + WORK_RAMP_M,
+    // Geometria pasa roboczego w danych toru jest wypalona dla domyślnych 20 slotów;
+    // dla innej liczby slotów przeliczamy ją z geometrii pasa szybkiego.
+    workFrame: slots === BOX_SLOTS
+      ? new TrackFrame(p.workGeometry ?? p.geometry)
+      : new TrackFrame(buildWorkLaneGeometry(p.geometry, p.boxPitDistance, zoneHalf)),
+    fastStopS: p.boxPitDistance + zoneHalf + WORK_RAMP_M,
     exitProfile: new Float64Array(frame.count).fill(PIT_LANE_SPEED),
     entryS: p.entryDistance,
     exitS: p.exitDistance,
     pitLength: p.exitPitDistance,
     boxS: p.boxPitDistance,
     mainLength: geometry.length,
+    slots,
+    zoneHalf,
   };
 }
 
@@ -164,9 +179,10 @@ export class PitStopController {
     return this.layout.mainLength;
   }
 
-  /** Dystans boksu bolidu o numerze `slot` (0..BOX_SLOTS−1) na linii pit lane (m). */
+  /** Dystans boksu bolidu o numerze `slot` (0..slots−1) na linii pit lane (m). */
   boxFor(slot: number): number {
-    const centred = (slot % BOX_SLOTS) - (BOX_SLOTS - 1) / 2;
+    const slots = this.layout.slots;
+    const centred = (slot % slots) - (slots - 1) / 2;
     return this.layout.boxS + centred * BOX_SLOT_M;
   }
 
@@ -177,7 +193,7 @@ export class PitStopController {
    */
   sharesLine(a: CarState, b: CarState): boolean {
     if (a.pitLane === b.pitLane) return true;
-    return Math.max(a.pitS, b.pitS) >= this.layout.boxS + WORK_ZONE_HALF_M;
+    return Math.max(a.pitS, b.pitS) >= this.layout.boxS + this.layout.zoneHalf;
   }
 
   /**
@@ -186,7 +202,7 @@ export class PitStopController {
    */
   canSwitchToWork(car: CarState): boolean {
     if (car.pitLane !== 'fast' || car.pitPhase !== 'toBox') return false;
-    const from = this.layout.boxS - WORK_ZONE_HALF_M - WORK_RAMP_M;
+    const from = this.layout.boxS - this.layout.zoneHalf - WORK_RAMP_M;
     return car.pitS >= from && car.pitS <= car.pitBoxS + BOX_TOLERANCE_M;
   }
 
@@ -290,10 +306,11 @@ export class PitStopController {
     // Box zarezerwowany przez bolid w pit lane (jedzie do niego, stoi w nim albo już go minął).
     // Bolidy spoza pit lane nie rezerwują boksów — zajmą wolny, gdy tam dojadą.
     const occupied = (b: number) => others.some((o) => Math.abs(o.pitBoxS - b) < 1);
-    // Kandydaci: 20 slotów strefy oraz 3 dodatkowe pozycje w rampie (offset pasa roboczego już maleje),
+    // Kandydaci: sloty strefy oraz 3 dodatkowe pozycje w rampie (offset pasa roboczego już maleje),
     // żeby bolid, który minął środek strefy, miał jeszcze gdzie stanąć.
     const limit = this.layout.fastStopS - BOX_SLOT_M / 2;
-    for (let n = -BOX_SLOTS / 2; n < BOX_SLOTS / 2 + 3; n++) {
+    const slots = this.layout.slots;
+    for (let n = -slots / 2; n < slots / 2 + 3; n++) {
       const b = this.layout.boxS + (n + 0.5) * BOX_SLOT_M;
       if (b <= car.pitS + BOX_TOLERANCE_M) continue;
       if (b > limit) break;
@@ -313,11 +330,16 @@ export class PitStopController {
   }
 
   /**
-   * Czy bolid zaplanował zjazd na najbliższym okrążeniu lub już go wykonuje na tym. Używane do
-   * profilu prędkości (hamowanie przed wjazdem zaczyna się na okrążeniu poprzedzającym).
+   * Czy bolid zaplanował zjazd na najbliższym okrążeniu, przygotowuje się na nie
+   * na okrążeniu poprzedzającym lub już je wykonuje. Używane do profilu prędkości.
+   * Okno obejmuje okrążenie poprzednie (ETAP 13): punkt wjazdu do pit lane leży
+   * dziesiątki metrów ZA linią startu/meta, a profil odświeżamy przy przecięciu
+   * linii — bez tego bolid musiałby hamować z pełnej prędkości w ~30 m i wjeżdżał
+   * do boksu zbyt szybko. Wjazd sam w sobie nadal wymaga `isPlanned` (właściwe
+   * okrążenie postoju), więc „okrążenie przygotowania" tylko zwalnia przed wjazdem.
    */
   isPlannedSoon(car: CarState): boolean {
-    return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted + 1 >= car.pitStopAfterLap;
+    return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted + 2 >= car.pitStopAfterLap;
   }
 
   /** Odległość (m) od bolidu do wjazdu do pit lane, w przód po torze. */

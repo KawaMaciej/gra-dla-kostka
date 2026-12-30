@@ -12,7 +12,7 @@
 import type { TrackFrame } from './TrackFrame';
 import type { VehicleState, VehicleParams } from './VehicleDynamics';
 import { dragForce, maxDriveForce } from './Aerodynamics';
-import { GRAVITY, MAX_STEER_ANGLE, RACING_LINE_MAX_OFFSET } from './constants';
+import { BARRIER_MARGIN_M, GRAVITY, MAX_STEER_ANGLE } from './constants';
 import { clamp } from '../utils/MathUtils';
 
 export interface ControlCommand {
@@ -96,8 +96,12 @@ export function computeControl(input: ControlInput): ControlCommand {
   const speed = Math.hypot(vehicle.vx, vehicle.vy);
   const wheelbase = params.spec.wheelbase;
 
-  // Odchylenie linii jazdy w tym punkcie (z ograniczeniem do asfaltu).
-  const aim = clamp(frame.lineOffsetAt(index) + laneBias, -RACING_LINE_MAX_OFFSET, RACING_LINE_MAX_OFFSET);
+  // Odchylenie linii jazdy w tym punkcie. Limit (ETAP 13) to krawędź asfaltu —
+  // pół szerokości minus BARRIER_MARGIN_M, dokładnie ten limit, który egzekwuje
+  // PhysicsEngine — a nie ±4,5 m linii wyścigowej: dzięki temu zmiana toru
+  // nakazana przez AI (wyprzedzanie, omijanie) faktycznie jest wykonalna.
+  const aimLimit = frame.width[index] / 2 - BARRIER_MARGIN_M;
+  const aim = clamp(frame.lineOffsetAt(index) + laneBias, -aimLimit, aimLimit);
 
   // Feedforward: kąt kół, który sam ustawia bolid na łuku linii jazdy.
   const kappa = frame.signedLineCurvatureAt(index, aim);

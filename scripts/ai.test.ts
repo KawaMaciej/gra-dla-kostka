@@ -10,7 +10,7 @@ import { makeCarState, type CarState } from '../src/core/GameState';
 import { resolveCollisions } from '../src/physics/CollisionSystem';
 import { DriverAI } from '../src/physics/DriverAI';
 import { TrackFrame } from '../src/physics/TrackFrame';
-import { CAR_RADIUS, FOLLOW_GAP_M, RACING_LINE_MAX_OFFSET } from '../src/physics/constants';
+import { BARRIER_MARGIN_M, CAR_RADIUS, FOLLOW_GAP_M, RACING_LINE_MAX_OFFSET } from '../src/physics/constants';
 import { makeVehicleState } from '../src/physics/VehicleDynamics';
 
 const { Game } = await import('../src/core/Game');
@@ -91,10 +91,9 @@ test('banda: bolid nie wyjeżdża poza asfalt w pełnym wyścigu (circuit-01, 2 
 
 // ── AI kierowców ──────────────────────────────────────────────────────────────
 
-function aiFixture() {
+function aiFixture(s0 = 500) {
   const frame = new TrackFrame(loadGeometry('circuit-01'));
   const ai = new DriverAI(frame);
-  const s0 = 500; // środek prostej — bezpiecznie
   const pt = frame.pointAt(frame.indexAt(s0));
   return { frame, ai, s0, pt };
 }
@@ -136,12 +135,79 @@ test('AI: przy wyprzedzaniu nie wybiera strony zajętej przez bolid obok', () =>
   assert.ok(decision.laneAdjust <= 0.001, `manewr w lewo mimo zajętej strony: ${decision.laneAdjust.toFixed(2)}`);
 });
 
-test('AI: cel jazdy (linia + korekta) nie wypycha bolidu poza ograniczenie linii', () => {
+test('AI: cel jazdy (linia + korekta) nie wypycha bolidu poza krawędź asfaltu (ETAP 13: budżet od krawędzi)', () => {
   const { ai, s0, pt } = aiFixture();
   const frame = (ai as any).frame as TrackFrame;
   const heading = frame.headingAt(frame.indexAt(s0));
   const me = onStraight('me', s0, RACING_LINE_MAX_OFFSET, 60, pt, heading);
   const target = onStraight('t', s0 + 10, 0, 50, pt, heading);
   const decision = ai.decide(me, [me, target], 1);
-  assert.ok(Math.abs(me.lateralOffset + decision.laneAdjust) <= RACING_LINE_MAX_OFFSET + 1e-9);
+  // Limit to krawędź asfaltu (pół szerokości − BARRIER_MARGIN_M), nie ±4,5 m linii.
+  const limit = frame.width[frame.indexAt(s0)] / 2 - BARRIER_MARGIN_M;
+  assert.ok(Math.abs(me.lateralOffset + decision.laneAdjust) <= limit + 1e-9);
+});
+
+// ── ETAP 13: zdecydowane wyprzedzanie ─────────────────────────────────────────
+
+/** Indeks i dystans najsilniejszego zakrętu w kadrze (na wejściu do linii w zakręcie). */
+function cornerSpot(frame: TrackFrame): { idx: number; s: number } {
+  let idx = 0;
+  for (let i = 0; i < frame.count; i++) {
+    if (Math.abs(frame.curvature[i]) > Math.abs(frame.curvature[idx])) idx = i;
+  }
+  let s = 0;
+  for (let i = 0; i < idx; i++) s += frame.segmentLength(i);
+  return { idx, s };
+}
+
+test('AI: w zakręcie jest miejsce na odjazd — budżet boczny od krawędzi asfaltu, nie od linii (ETAP 13)', () => {
+  const { frame, ai } = aiFixture();
+  const { idx, s } = cornerSpot(frame);
+  const pt = frame.pointAt(idx);
+  const heading = frame.headingAt(idx);
+  const line = frame.racingLine[idx]; // wewnętrzna linia zakrętu, ~3 m od osi
+  const me = onStraight('me', s, line, 40, pt, heading);
+  const target = onStraight('t', s + 30, line, 30, pt, heading);
+  const decision = ai.decide(me, [me, target], 1);
+  // Stary kod przycinał korektę do 4,5 − |linia| ≈ 1,5 m; nowy daje pełny odjazd.
+  assert.ok(decision.laneAdjust >= 4, `odjazd w zakręcie: ${decision.laneAdjust.toFixed(2)} m`);
+  // Commit: limit z regulatora odstępu przy 30 m przewyższa prędkość celu,
+  // więc atakujący nie hamuje — odjazd boczny jest zdecydowany (ETAP 13).
+  assert.ok(decision.speedCap >= 30, `limit ataku: ${decision.speedCap}`);
+});
+
+test('AI: commit manewru trwa (histereza), a kontakt go przerywa (ETAP 13)', () => {
+  const { ai, s0, pt } = aiFixture(100); // prosta: kMin100 = 0 na circuit-01
+  const frame = (ai as any).frame as TrackFrame;
+  const heading = frame.headingAt(frame.indexAt(s0));
+  const me = onStraight('me', s0, 0, 60, pt, heading);
+  const target = onStraight('t', s0 + 20, 0, 50, pt, heading);
+  const d1 = ai.decide(me, [me, target], 1);
+  assert.ok(Math.abs(d1.laneAdjust) >= 4, `start manewru: ${d1.laneAdjust.toFixed(2)} m`);
+  assert.ok(d1.speedCap > 50, `limit przy ataku: ${d1.speedCap}`); // nad prędkością celu (50)
+
+  // Drugi tik — sytuacja się nieco zmieniła; manewr bez zmian (histereza).
+  target.trackDistance = s0 + 26;
+  const d2 = ai.decide(me, [me, target], 1.02);
+  assert.equal(d2.targetId, 't');
+  assert.equal(d2.laneAdjust, d1.laneAdjust);
+
+  // Kontakt — manewr udaremniony; zamiast niego odjeżdżamy od linii (pamięć).
+  ai.noteContact('me', 0, me.lateralOffset, 1.1);
+  const d3 = ai.decide(me, [me, target], 1.2);
+  assert.ok(Math.abs(d3.laneAdjust) < 4, `po kontakcie: ${d3.laneAdjust.toFixed(2)} m`);
+});
+
+test('AI: dystans porzucenia — commit kończy się, gdy cel uciekł daleko przód (ETAP 13)', () => {
+  const { ai, s0, pt } = aiFixture(100); // jak wyżej — start commitu wymaga prostej/wyjścia
+  const frame = (ai as any).frame as TrackFrame;
+  const heading = frame.headingAt(frame.indexAt(s0));
+  const me = onStraight('me', s0, 0, 60, pt, heading);
+  const target = onStraight('t', s0 + 20, 0, 50, pt, heading);
+  ai.decide(me, [me, target], 1); // start commitu
+  // Lider odszedł poza OVERTAKE_GIVE_UP_M (80 m) — findCarAhead (60 m) też go nie widzi.
+  target.trackDistance = me.trackDistance + 100;
+  const d = ai.decide(me, [me, target], 1.5);
+  assert.equal(d.mode, 'normal');
+  assert.equal(d.laneAdjust, 0);
 });

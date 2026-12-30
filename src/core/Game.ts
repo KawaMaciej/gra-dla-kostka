@@ -94,7 +94,8 @@ export class Game {
 
     this._state = makeRaceState(track.id, track.geometry.length, track.laps, this.sectorCount);
     this.timing = new Timing(this._state.records, this.sectorCount);
-    const pitLayout = buildPitLayout(track.geometry);
+    // Liczba boksów = składka gridu (22 bolidy F1 2026 → 22 unikalne boksy, bez modulacji po 20).
+    const pitLayout = buildPitLayout(track.geometry, drivers.length);
     this.pit = pitLayout ? new PitStopController(pitLayout) : null;
 
     // Inicjalizacja stanów bolidów

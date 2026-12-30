@@ -295,7 +295,7 @@ function runRace(id: string): RaceRun {
 
 test('wyścig circuit-01: każdy bolid wykonuje dokładnie jeden pit stop, na zaplanowaną mieszankę', () => {
   const { game, pitStopCompleted } = runRace('circuit-01');
-  assert.equal(pitStopCompleted, 20);
+  assert.equal(pitStopCompleted, DRIVERS.length);
   for (const car of game.state.cars.values()) {
     assert.equal(car.pitStops, 1, `${car.driverId}: ${car.pitStops} postojów`);
     assert.equal(car.tyreCompound, car.nextCompound, car.driverId);
@@ -340,7 +340,7 @@ test('wyścig circuit-01: wszyscy kończą 12 okrążeń, bez NaN, stan technicz
 test('wyścig circuit-02: pit lane działa także na drugim torze, wszyscy kończą', () => {
   const { game, nan, pitStopCompleted, maxPitOffset } = runRace('circuit-02');
   assert.equal(nan, false);
-  assert.equal(pitStopCompleted, 20);
+  assert.equal(pitStopCompleted, DRIVERS.length);
   assert.equal(game.state.phase, 'finished');
   for (const car of game.state.cars.values()) {
     assert.equal(car.pitStops, 1, car.driverId);

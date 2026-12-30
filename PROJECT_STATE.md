@@ -489,3 +489,43 @@ lista słabości: `ANALYSIS_2.md` §5.
 - Otwarte: cel tankowania nadal płaskie 2,6 kg/okr. vs zużycie 0,0006 kg/m w fizyce (~2,3–3,5
   kg/okr. zależnie od toru) — poprawka zmieniłaby masy bolidów, osobny krok; ustawienia
   aplikacji (persystencja sezonu, widoczne ziarno) jeszcze nie istnieją.
+
+## 24. ETAP 13 — wyprzedzanie: budżet boczny od krawędzi + zdecydowany manewr — ZROBIONE
+
+- Budżet boczny liczony od KRAWĘDZI asfaltu (`width/2 − BARRIER_MARGIN_M` — ten sam limit,
+  który egzekwuje PhysicsEngine), nie od linii jazdy (±4,5 m): w zakręcie z wewnętrzną
+  linią (−3 m) zostawało ~0 m na odjazd i bolidy tworzyły kolejki. Klampce: `DriverAI.decide`
+  (sekcja 4) i cel jazdy w `DriverController`.
+- Dwufazowy commit wyprzedzania z histerezą (`DriverAI`): start przy miejscu ≥ 4,4 m,
+  skillu > 0,35 i „wyjściu z zakrętu" (`cornerExitReady`); manewr podtrzymywany do wygranej
+  pozycji / porzucenia (cel > 80 m) / timeoutu 8 s / zamknięcia strony; kontakt przerywa
+  manewr. Odjazd boczny zdecydowany (do 4,7 m), ale regulator odstępu zostaje względem
+  najbliższego bolidu przed — wersja bez regulacji (speedCap=∞) podnosiła kontakty
+  9× (142 epizody, 2 DNF na circuit-01 vs 16/0 w bazie); po przywróceniu 19/0.
+- `PitStops.isPlannedSoon`: okno o okrążenie wcześniejsze — punkt wjazdu do pit lane leży
+  ~30 m ZA linią startu/meta, a profil odświeżamy przy przecięciu linii, więc bolid
+  hamował z pełnej prędkości w ~30 m i wjeżdżał z 43,6 m/s (Monza-podobieźny). Teraz
+  maks. 33,7 / 29,6 m/s na torach F1 (próg testu 36).
+- Testy: `ai.test.ts` — 3 nowe (budżet w zakręcie, histereza + przerwanie kontaktem,
+  porzucenie przy 100 m) + przepisany test invariantu na krawędź asfaltu; testy commitowe
+  na prawdziwej prostej (s=100; s=500 ma k0=0,0042 — nie przechodzi `cornerExitReady`).
+- Weryfikacja: `npm test` 120/120, typecheck czysty, build OK.
+- Otwarte: DRS (`TrackGeometry.drsZones` gotowe, nikt nie konsumuje), slipstream, rozrzut
+  prędkości bolidów (opcje A/C/D/E z przeglądu wyścigu).
+
+## 25. Stawka F1 2026 + tuning pod 22 bolidy (patch 11) — ZROBIONE
+
+- Dane: oficjalna stawka F1 2026 (`src/data/teams.ts`, `src/data/drivers.ts`) — 11 drużyn,
+  22 bolidy, zamiast 20 fikcyjnych. Testy z zaszytą liczbą 20 (`game`, `race`, `pit-tyres`)
+  przechodzą na `DRIVERS.length`.
+- `PIT_ENTRY_DECEL` 12→8 (`PitStops.ts`): przy nowej stawce wjazd na circuit-03 wychodził
+  43,8 m/s (próg testu 36) — kontakt tuż przed wjazdem podnosił prędkość bolidowi śledzącemu
+  krzywą hamowania, a niższy limit zdążył zdjąć prędkość do 30,7 / 23,1 m/s (circuit-03/04).
+- Liczba boksów = składka gridu: `buildPitLayout(geometry, slots)` + `workZoneHalf(slots)`
+  (`PitLanes.ts`); `boxFor`/`sharesLine`/`canSwitchToWork`/`freeBoxAhead` liczą ze strefą
+  layoutu, nie ze stałą 20. `Game` przekazuje `drivers.length`. Powód: przy 22 bolidach
+  `slot % 20` zdublowane boksy startowe ( poz. 21≡1, 22≡2 ) — bolidy pełzły w cudzym boksie
+  i łapały kontakty w pit lane (circuit-01, circuit-03). Dla domyślnych 20 slotów geometria
+  pasa roboczego z danych toru jest używana bez zmian; inny grid przelicza ją z pasa szybkiego.
+- Weryfikacja: testy 120/120 (pit-lanes 13, f1-tracks 6, game+season+pit-tyres 47,
+  race+physics+ai 45, tracks 9), typecheck czysty, `npm run build` OK.

@@ -90,7 +90,7 @@ test('pełny wyścig: meta, 12 okrążeń, kolejność wg czasu, sektory', () =>
   assert.deepEqual([...sectors].sort(), [0, 1, 2]);
 
   const cars = game.getCarsSortedByRank();
-  assert.equal(cars.length, 20);
+  assert.equal(cars.length, DRIVERS.length);
   assert.equal(cars[0].lapsCompleted, 12);
   assert.equal(game.state.currentLap, 12);
   for (let i = 1; i < cars.length; i++) {
