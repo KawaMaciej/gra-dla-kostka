@@ -31,8 +31,22 @@ import { formatClock } from './utils/MathUtils';
 import type { Track } from './tracks/Track';
 import type { CarState, RaceRecords } from './core/GameState';
 import { TYRE_COMPOUNDS } from './physics/Tyres';
+import { garage } from './garage/GarageStore';
+import { makeButton } from './ui/HomeScreen';
+import type { CarSpecification } from './teams/CarSpecification';
+
+/** Opcje powłoki: kontener ekranu gry i nawigacja do menu/garażu (ekrany trzyma `main.ts`). */
+export interface AppOptions {
+  root: HTMLElement;
+  onMenu: () => void;
+  onGarage: () => void;
+  carSpecs: () => Map<string, CarSpecification>;
+}
 
 export class App {
+  private options: AppOptions;
+  /** Rewizja garażu, z którą zbudowano bolidy bieżącego wyścigu. */
+  private loadedRevision = -1;
   private layout: AppLayout;
   private hud: RaceHUD;
   private leaderboard: Leaderboard;
@@ -56,8 +70,9 @@ export class App {
   /** Czy wynik bieżącej rundy został już zapisany w sezonie (restart nie może zapisać jej drugi raz). */
   private roundRecorded = false;
 
-  constructor() {
-    const root = document.getElementById('app')!;
+  constructor(options: AppOptions) {
+    this.options = options;
+    const root = options.root;
     root.classList.add('app-root');
 
     this.layout = new AppLayout({ root });
@@ -74,6 +89,13 @@ export class App {
 
     // UI panele
     this.hud = new RaceHUD(this.layout.getTopBar());
+    const nav = document.createElement('div');
+    nav.className = 'app-nav';
+    nav.append(
+      makeButton('Menu', 'secondary', () => this.options.onMenu()),
+      makeButton('Garaż', 'secondary', () => this.options.onGarage()),
+    );
+    this.layout.getTopBar().append(nav);
     this.leaderboard = new Leaderboard(this.layout.getLeftPanel(), {
       onSeasonAction: (kind) => this.onSeasonAction(kind),
     });
@@ -120,7 +142,8 @@ export class App {
       offsetY: 0,
     });
 
-    this.game = new Game(this.track, DRIVERS, TEAMS);
+    this.game = new Game(this.track, DRIVERS, TEAMS, { carSpecs: this.options.carSpecs() });
+    this.loadedRevision = garage.revision;
     this.game.onFrame = (alpha) => this.render(alpha);
     this.game.bus.on('raceFinished', ({ order, dnf }) => this.onRaceFinished(order, dnf));
 
@@ -147,7 +170,23 @@ export class App {
   /** RESTART: w sezonie po zapisaniu rundy nie wolno powtórzyć wyścigu (wynik jest już w tabeli). */
   private restartRace(): void {
     if (this.season && this.roundRecorded) return;
+    // Po zmianach w garażu restart buduje wyścig od nowa, żeby wziąć nowe bolidy.
+    if (this.loadedRevision !== garage.revision) {
+      this.loadTrack(this.trackIndex);
+      this.controls.resetTransport();
+      return;
+    }
     this.game.restart();
+  }
+
+  /** Wstrzymuje symulację, gdy użytkownik wychodzi do menu lub garażu. */
+  suspend(): void {
+    this.game.pause();
+  }
+
+  /** Wznawia symulację po powrocie na ekran gry. */
+  resume(): void {
+    this.game.resume();
   }
 
   private onSeasonAction(kind: SeasonAction): void {

@@ -33,7 +33,7 @@ import { PhysicsEngine } from '../physics/PhysicsEngine';
 import { DriverAI } from '../physics/DriverAI';
 import { resolveCollisions } from '../physics/CollisionSystem';
 import { PACE_SPREAD, PIT_REACTION_MAX_S } from '../physics/constants';
-import { DEFAULT_CAR_SPEC, carBuildFor } from '../teams/CarSpecification';
+import { DEFAULT_CAR_SPEC, carBuildFor, type CarSpecification } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 import { Timing } from '../race/Timing';
 import { PitStopController, buildPitLayout, planPitStop } from '../race/PitStops';
@@ -53,6 +53,8 @@ import {
 /** Opcje wyścigu. `seed` pozwala odtworzyć wyścig (testy); bez niego ziarno jest losowe. */
 export interface GameOptions {
   seed?: number;
+  /** Specyfikacje bolidów po id kierowcy (garaż). Brak wpisu → domyślna budowa zespołu. */
+  carSpecs?: Map<string, CarSpecification>;
 }
 
 export class Game {
@@ -71,6 +73,7 @@ export class Game {
   private pit: PitStopController | null;
   /** Czas (s symulacji), po którym bolid w boksie rusza na wolny pas (reakcja kierowcy). */
   private pitReleaseAt = new Map<string, number>();
+  private carSpecs: Map<string, CarSpecification> | null;
   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
@@ -90,6 +93,7 @@ export class Game {
 
     this.driverMap = new Map(drivers.map((d) => [d.id, d]));
     this.teamMap = new Map(teams.map((t) => [t.id, t]));
+    this.carSpecs = options.carSpecs ?? null;
         this.frame = new TrackFrame(track.geometry);
     this.physics = new PhysicsEngine(this.frame);
     this.ai = new DriverAI(this.frame);
@@ -247,7 +251,7 @@ export class Game {
 
       // Fizyka: bolid startuje z postoju; linia jazdy i profil zależą od kierowcy i zespołu.
       this.physics.attach(car, {
-        spec: carBuildFor(team?.car ?? DEFAULT_CAR_SPEC, car.driverId),
+        spec: this.carSpecs?.get(car.driverId) ?? carBuildFor(team?.car ?? DEFAULT_CAR_SPEC, car.driverId),
         factors: driverFactors(driver, this.raceForm.get(car.driverId) ?? 0),
         laneBias: laneBiasFor(i),
       });
