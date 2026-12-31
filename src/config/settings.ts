@@ -35,7 +35,7 @@ export const DAMAGE_THRESHOLD_MS = 6;
 /** Utrata stanu technicznego na każdy m/s zbliżenia ponad próg. */
 export const DAMAGE_PER_MS = 0.0008;
 /** Minimalny stan techniczny — uszkodzenia nie niszczą bolidu poniżej tej wartości. */
-export const MIN_TECH_CONDITION = 0.6;
+export const MIN_TECH_CONDITION = 0.3;
 /** Cios z prędkości zbliżenia ≥ tej wartości (m/s) od razu niszczy bolid (DNF). */
 export const CRASH_RETIRE_MS = 40;
 /** techCondition poniżej tej wartości (skumulowane uszkodzenia) — rewelacja (DNF). */
@@ -58,7 +58,7 @@ export const PIT_REPAIR_STANDARD = 0.05;
 /** Naprawa przy długim postoju. */
 export const PIT_REPAIR_LONG = 0.4;
 /** Poniżej tego stanu technicznego serwis wybiera długi postój. */
-export const PIT_REPAIR_THRESHOLD = 0.9;
+export const PIT_REPAIR_THRESHOLD = 0.6;
 
 // ---------------------------------------------------------------------------
 // Paliwo — model tankowania w postoju (zużycie w trakcie jazdy: physics/constants.ts)

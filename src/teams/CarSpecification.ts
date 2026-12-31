@@ -62,6 +62,44 @@ export const DEFAULT_CAR_SPEC: CarSpecification = {
   coolingEfficiency: 0.9,
 };
 
+/**
+ * Indywidualna budowa bolidu: rozrzut parametrów względem bazy zespołu (± ułamek wartości).
+ * Każdy bolid ma własne, stałe odchylenia (wyliczone z id kierowcy), więc dwa bolidy jednego
+ * zespołu różnią się masą, mocą, aerodynamiką i hamulcami, ale wynik zależy od zespołu i kierowcy.
+ */
+export const BUILD_SPREAD: Partial<Record<keyof CarSpecification, number>> = {
+  mass: 0.015,
+  power: 0.03,
+  torque: 0.03,
+  dragCoefficient: 0.03,
+  downforceCoefficient: 0.03,
+  rollingResistance: 0.03,
+  brakeForceMax: 0.03,
+  baseGrip: 0.01,
+  coolingEfficiency: 0.03,
+};
+
+/** Stała liczba z [-1, 1) dla pary (tekst, sól) — FNV-1a, bez zależności od `Math.random`. */
+function unitHash(text: string, salt: string): number {
+  let h = 0x811c9dc5;
+  for (const ch of `${text}:${salt}`) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (h % 20000) / 10000 - 1;
+}
+
+/** Specyfikacja konkretnego bolidu: baza zespołu z indywidualnym rozrzutem (stałym dla kierowcy). */
+export function carBuildFor(base: CarSpecification, driverId: string): CarSpecification {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, spread] of Object.entries(BUILD_SPREAD)) {
+    const value = base[key as keyof CarSpecification];
+    if (typeof value !== 'number' || spread === undefined) continue;
+    out[key] = value * (1 + spread * unitHash(driverId, key));
+  }
+  return out as unknown as CarSpecification;
+}
+
 /** Klampuje specyfikację do wartości sensownych (ochrona przed złymi danymi). */
 export function sanitizeCarSpec(spec: Partial<CarSpecification>): CarSpecification {
   const num = (v: number | undefined, fallback: number) =>
