@@ -138,3 +138,7 @@ export const TRACK_LANE_M = 4;
 export const LANE_SEEK_GAP_M = 30;
 /** O tyle metrów więcej wolnego miejsca musi dawać inny pas, żeby opłacało się zmienić. */
 export const LANE_GAIN_M = 8;
+/** Czas (s) prędkości zbliżania, o który wydłuża się okno szukania pasa (ograniczone OVERTAKE_LOOKAHEAD_M). */
+export const LANE_CLOSING_TIME_S = 3;
+/** Luka (m), poniżej której atakujący wraca do regulatora odstępu (bezpieczeństwo przy zmianie pasa). */
+export const ATTACK_SAFE_GAP_M = 2 * 1.6;

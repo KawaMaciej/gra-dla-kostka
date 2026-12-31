@@ -22,12 +22,14 @@ import type { TrackFrame } from './TrackFrame';
 import { clamp } from '../utils/MathUtils';
 import {
   ALONGSIDE_M,
+  ATTACK_SAFE_GAP_M,
   AVOID_MEMORY_S,
   BARRIER_MARGIN_M,
   CAR_RADIUS,
   FOLLOW_GAIN,
   FOLLOW_GAP_M,
   FOLLOW_MAX_BRAKE,
+  LANE_CLOSING_TIME_S,
   LANE_GAIN_M,
   LANE_SEEK_GAP_M,
   OVERTAKE_COMMIT_TIMEOUT_S,
@@ -163,12 +165,16 @@ export class DriverAI {
     // 3. Bolid przed w tym samym korytarzu: szukamy wolnego pasa z trzech.
     // Na gridzie (lapsCompleted < 0) bolidy jadą kolumną — bez manewrów.
     const ahead = car.lapsCompleted >= 0 ? this.findCarAhead(car, cars) : null;
+    const attacker = (this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES).overtaking / 100 > 0.35;
     if (ahead && !this.commit.has(car.driverId)) {
       const gap = this.gapAhead(car, ahead);
       decision.targetId = ahead.driverId;
-      const myAttrs = this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES;
-      if (!memActive && gap <= LANE_SEEK_GAP_M && myAttrs.overtaking / 100 > 0.35) {
-        const lane = this.freeLane(car, cars, gap, limit);
+      // Im szybciej się zbliżamy, tym wcześniej szukamy pasa (okno do OVERTAKE_LOOKAHEAD_M).
+      const closing = Math.max(0, car.speed - ahead.speed);
+      const seekGap = Math.min(OVERTAKE_LOOKAHEAD_M, LANE_SEEK_GAP_M + closing * LANE_CLOSING_TIME_S);
+      if (!memActive && gap <= seekGap && attacker) {
+        // Wolnego pasa może brakować — wtedy bierzemy ten z największą luką, byle inny niż obecny.
+        const lane = this.freeLane(car, cars, gap, limit) ?? this.roomierLane(car, cars, limit);
         if (lane !== null) {
           this.commit.set(car.driverId, { targetId: ahead.driverId, lane, startedAt: simTime });
           decision.mode = 'overtaking';
@@ -185,9 +191,14 @@ export class DriverAI {
 
     // 5. Regulator odstępu: względem najbliższego bolidu w swoim korytarzu. Poniżej bezpiecznego
     // odstępu limit spada poniżej jego prędkości, więc bolid nie wjeżdża w tył.
+    // Atakujący, który wybrał pas na wyprzedzanie, nie hamuje do tempa lidera — jedzie dalej
+    // i szuka miejsca; hamuje dopiero, gdy luka spadnie poniżej ATTACK_SAFE_GAP_M.
     if (ahead) {
       const gap = this.gapAhead(car, ahead);
-      decision.speedCap = ahead.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
+      const attacking = attacker && decision.mode === 'overtaking' && decision.targetId === ahead.driverId;
+      if (!attacking || gap < ATTACK_SAFE_GAP_M) {
+        decision.speedCap = ahead.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
+      }
     }
 
     // 6. Odjazd po kontakcie mieści się na asfalcie.
@@ -263,6 +274,33 @@ export class DriverAI {
     let best: number | null = null;
     let bestFree = gap + LANE_GAIN_M;
     for (const lane of [current - TRACK_LANE_M, current, current + TRACK_LANE_M]) {
+      if (Math.abs(lane) > TRACK_LANE_M) continue;
+      const aim = clamp(lane, -limit, limit);
+      let free = OVERTAKE_LOOKAHEAD_M;
+      for (const other of cars) {
+        if (other.driverId === car.driverId || other.retired || other.finishTime !== null) continue;
+        if (Math.abs(other.lateralOffset - aim) >= 2 * CAR_RADIUS) continue;
+        const ds = this.signedGap(car, other);
+        if (ds > ALONGSIDE_M) free = Math.min(free, ds);
+        else if (ds >= -ALONGSIDE_M - Math.max(0, other.speed - car.speed)) free = -1;
+      }
+      if (free > bestFree) {
+        best = aim;
+        bestFree = free;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Pas o największej wolnej przestrzeni, gdy żaden nie daje wyraźnego zysku (freeLane → null).
+   * Zwraca null, jeśli najlepszy to pas obecny (zmiana nic nie daje) albo żaden nie jest wolny.
+   */
+  private roomierLane(car: CarState, cars: CarState[], limit: number): number | null {
+    const current = this.laneNearest(car.lateralOffset);
+    let best: number | null = null;
+    let bestFree = 0;
+    for (const lane of [current - TRACK_LANE_M, current + TRACK_LANE_M]) {
       if (Math.abs(lane) > TRACK_LANE_M) continue;
       const aim = clamp(lane, -limit, limit);
       let free = OVERTAKE_LOOKAHEAD_M;
