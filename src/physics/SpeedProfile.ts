@@ -21,6 +21,8 @@ export interface ProfileDriverFactors {
   corner: number;
   /** Mnożnik hamowania (0..1) — im niżej, tym wcześniej kierowca hamuje. */
   braking: number;
+  /** Mnożnik prędkości maksymalnej (pace), domyślnie 1. */
+  pace?: number;
 }
 
 /**
@@ -37,6 +39,7 @@ export function buildSpeedProfile(
   const n = frame.count;
   const g = GRAVITY;
   const cornerGrip = grip * factors.corner;
+  const vmax = PROFILE_VMAX * (factors.pace ?? 1);
   const rolling = spec.rollingResistance;
   const brakeLimitAccel = spec.brakeForceMax / mass;
 
@@ -46,8 +49,8 @@ export function buildSpeedProfile(
     const offset = frame.lineOffsetAt(i);
     const kappa = Math.abs(frame.lineCurvatureAt(i, offset));
     const denom = mass * kappa - 0.5 * cornerGrip * AIR_DENSITY * spec.downforceCoefficient;
-    const vCorner = denom > 0 ? Math.sqrt((cornerGrip * mass * g) / denom) : PROFILE_VMAX;
-    v[i] = Math.min(PROFILE_VMAX, vCorner);
+    const vCorner = denom > 0 ? Math.sqrt((cornerGrip * mass * g) / denom) : vmax;
+    v[i] = Math.min(vmax, vCorner);
   }
 
   // 2. Przebieg wsteczny (dwa okrążenia, by domknąć pętlę).

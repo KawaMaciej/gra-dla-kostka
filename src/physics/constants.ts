@@ -142,3 +142,20 @@ export const LANE_GAIN_M = 8;
 export const LANE_CLOSING_TIME_S = 3;
 /** Luka (m), poniżej której atakujący wraca do regulatora odstępu (bezpieczeństwo przy zmianie pasa). */
 export const ATTACK_SAFE_GAP_M = 2 * 1.6;
+
+// ── Atrybuty kierowcy (pace, consistency, reaction, defending, riskTolerance) ─────
+
+/** Maksymalne opóźnienie reakcji na starcie (s), gdy reaction = 0. */
+export const START_REACTION_MAX_S = 0.4;
+/** Maksymalne opóźnienie ruszenia z boksu po zwolnieniu pasa (s), gdy reaction = 0. */
+export const PIT_REACTION_MAX_S = 1.0;
+/** Maksymalna amplituda (m) falowania linii, gdy consistency = 0. */
+export const LINE_WOBBLE_MAX_M = 0.5;
+/** Maksymalny wpływ pace na prędkość maksymalną (± ułamek, np. 0,02 = 2 %). */
+export const PACE_SPREAD = 0.02;
+/** Minimalny czas (s) między blokadami obrońcy. */
+export const DEFEND_COOLDOWN_S = 4;
+/** Luka (m) za obrońcą, w której reaguje na atakującego. */
+export const DEFEND_SEEK_M = 15;
+/** Zmniejszenie bezpiecznej luki przy ataku dla riskTolerance = 1 (ułamek). */
+export const RISK_SAFE_GAP_SPREAD = 0.25;

@@ -23,6 +23,11 @@ import { clamp } from '../utils/MathUtils';
 import {
   ALONGSIDE_M,
   ATTACK_SAFE_GAP_M,
+  DEFEND_COOLDOWN_S,
+  DEFEND_SEEK_M,
+  LINE_WOBBLE_MAX_M,
+  RISK_SAFE_GAP_SPREAD,
+  START_REACTION_MAX_S,
   AVOID_MEMORY_S,
   BARRIER_MARGIN_M,
   CAR_RADIUS,
@@ -87,9 +92,24 @@ export class DriverAI {
   private commit = new Map<string, OvertakeCommit>();
   /** Ostatnia decyzja per kierowca (do UI/statystyk). */
   private lastDecision = new Map<string, AIDecision>();
+  private raceSeed = 1;
+  /** Czas ostatniej blokady obrońcy (s symulacji), per kierowca. */
+  private blockAt = new Map<string, number>();
 
   constructor(frame: TrackFrame) {
     this.frame = frame;
+  }
+
+  /** Ziarno bieżącego wyścigu — fazy falowania linii i blokad zależą od niego (losowe przy każdym starcie). */
+  setRaceSeed(seed: number): void {
+    this.raceSeed = seed >>> 0 || 1;
+  }
+
+  /** Stała faza z [0,1) dla kierowcy w tym wyścigu (deterministyczna z ziarna i id). */
+  private phaseOf(driverId: string): number {
+    let h = this.raceSeed;
+    for (let i = 0; i < driverId.length; i++) h = Math.imul(h ^ driverId.charCodeAt(i), 0x9e3779b1) >>> 0;
+    return (h % 10000) / 10000;
   }
 
   /** Rejestruje kierowców (dostęp do atrybutów przy decyzjach). */
@@ -132,6 +152,9 @@ export class DriverAI {
       speedCap: Infinity,
     };
 
+    const attrs = this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES;
+    const risk = clamp(attrs.riskTolerance, 0, 1);
+
     // 1. Pamięć po kontakcie — chwilowe odjechanie od linii.
     const mem = this.avoid.get(car.driverId);
     const memActive = mem !== undefined && simTime < mem.until;
@@ -165,7 +188,8 @@ export class DriverAI {
     // 3. Bolid przed w tym samym korytarzu: szukamy wolnego pasa z trzech.
     // Na gridzie (lapsCompleted < 0) bolidy jadą kolumną — bez manewrów.
     const ahead = car.lapsCompleted >= 0 ? this.findCarAhead(car, cars) : null;
-    const attacker = (this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES).overtaking / 100 > 0.35;
+    // Ryzykant (riskTolerance) atakuje przy nieco słabszym wyprzedzaniu.
+    const attacker = attrs.overtaking / 100 + 0.2 * (risk - 0.5) > 0.35;
     if (ahead && !this.commit.has(car.driverId)) {
       const gap = this.gapAhead(car, ahead);
       decision.targetId = ahead.driverId;
@@ -183,6 +207,21 @@ export class DriverAI {
       }
     }
 
+    // 3b. Obrona: atakujący z tyłu zmierza na nasz korytarz — zjeżdżamy na jego stronę.
+    // Co DEFEND_COOLDOWN_S, tylko gdy obok nie ma nikogo na tym pasie.
+    if (decision.laneTarget === undefined && !memActive && car.lapsCompleted >= 0 && attrs.defending / 100 > 0.4) {
+      const attackerBehind = this.attackerBehind(car, cars);
+      const last = this.blockAt.get(car.driverId) ?? -Infinity;
+      if (attackerBehind && simTime - last >= DEFEND_COOLDOWN_S) {
+        const side = Math.sign(attackerBehind.lateralOffset - car.lateralOffset);
+        const lane = clamp(this.laneNearest(car.lateralOffset) + side * TRACK_LANE_M, -limit, limit);
+        if (side !== 0 && !this.laneOccupied(car, cars, lane, attackerBehind.driverId)) {
+          decision.laneTarget = lane;
+          this.blockAt.set(car.driverId, simTime);
+        }
+      }
+    }
+
     // 4. Bez manewru, ale z bolidem obok: trzymamy swój pas, żeby na niego nie zjechać
     // (dzięki temu da się jechać po dwóch i trzech obok siebie).
     if (decision.laneTarget === undefined && !memActive && car.lapsCompleted >= 0 && this.hasNeighbour(car, cars)) {
@@ -196,10 +235,19 @@ export class DriverAI {
     if (ahead) {
       const gap = this.gapAhead(car, ahead);
       const attacking = attacker && decision.mode === 'overtaking' && decision.targetId === ahead.driverId;
-      if (!attacking || gap < ATTACK_SAFE_GAP_M) {
+      if (!attacking || gap < ATTACK_SAFE_GAP_M * (1 - RISK_SAFE_GAP_SPREAD * risk)) {
         decision.speedCap = ahead.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
       }
     }
+
+    // Start: reakcja opóźnia ruszenie (reaction = 100 → brak opóźnienia).
+    const startDelay = START_REACTION_MAX_S * (1 - clamp(attrs.reaction, 0, 100) / 100);
+    if (simTime < startDelay) decision.speedCap = 0;
+
+    // Consistency: falowanie linii — im niżej, tym większa amplituda i wolniejsze zmiany.
+    const wobbleAmp = (1 - clamp(attrs.consistency, 0, 100) / 100) * LINE_WOBBLE_MAX_M;
+    const phase = this.phaseOf(car.driverId);
+    decision.laneAdjust += wobbleAmp * Math.sin(2 * Math.PI * (simTime / (6 + 4 * phase) + phase));
 
     // 6. Odjazd po kontakcie mieści się na asfalcie.
     const maxPlus = Math.max(0, limit - car.lateralOffset);
@@ -290,6 +338,28 @@ export class DriverAI {
       }
     }
     return best;
+  }
+
+  /** Atakujący z tyłu (w obrębie DEFEND_SEEK_M), który ma w planie wyprzedzić `car`. */
+  private attackerBehind(car: CarState, cars: CarState[]): CarState | null {
+    for (const other of cars) {
+      if (other.driverId === car.driverId || other.retired || other.finishTime !== null) continue;
+      if (this.commit.get(other.driverId)?.targetId !== car.driverId) continue;
+      const ds = this.signedGap(car, other);
+      if (ds < 0 && ds >= -DEFEND_SEEK_M) return other;
+    }
+    return null;
+  }
+
+  /** Czy na pasie `lane` jest ktoś tuż obok `car` (poza `except`). */
+  private laneOccupied(car: CarState, cars: CarState[], lane: number, except: string): boolean {
+    for (const other of cars) {
+      if (other.driverId === car.driverId || other.driverId === except) continue;
+      if (other.retired || other.finishTime !== null) continue;
+      if (Math.abs(other.lateralOffset - lane) >= 2 * CAR_RADIUS) continue;
+      if (Math.abs(this.signedGap(car, other)) <= ALONGSIDE_M) return true;
+    }
+    return false;
   }
 
   /**

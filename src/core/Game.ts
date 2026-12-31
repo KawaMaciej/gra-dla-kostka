@@ -32,6 +32,7 @@ import { TrackFrame } from '../physics/TrackFrame';
 import { PhysicsEngine } from '../physics/PhysicsEngine';
 import { DriverAI } from '../physics/DriverAI';
 import { resolveCollisions } from '../physics/CollisionSystem';
+import { PACE_SPREAD, PIT_REACTION_MAX_S } from '../physics/constants';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
 import type { ProfileDriverFactors } from '../physics/SpeedProfile';
 import { Timing } from '../race/Timing';
@@ -68,6 +69,8 @@ export class Game {
   private timing: Timing;
   /** Pit stopy (ETAP 5); null, gdy tor nie ma linii pit lane. */
   private pit: PitStopController | null;
+  /** Czas (s symulacji), po którym bolid w boksie rusza na wolny pas (reakcja kierowcy). */
+  private pitReleaseAt = new Map<string, number>();
   /** Decyzje wyścigowe kierowców (ETAP 4): wyprzedzanie, obrona, pamięć kontaktu. */
   private ai: DriverAI;
   /** Pary bolidów w kontakcie w poprzednim tiku (klucz „a|b”). */
@@ -173,6 +176,7 @@ export class Game {
   /** Losuje formę kierowców dla wyścigu z ziarna. Kolejność kierowców z `driverMap` jest stała. */
   private rollRace(seed: number): void {
     this.raceSeed = seed >>> 0 || 1;
+    this.ai.setRaceSeed(this.raceSeed);
     const rng = seededRandom(this.raceSeed);
     this.raceForm = new Map([...this.driverMap.keys()].map((id) => [id, (rng() * 2 - 1) * RACE_FORM_SPREAD]));
   }
@@ -430,7 +434,20 @@ export class Game {
   private tickInPit(car: CarState, dt: number, simTime: number): void {
     const pit = this.pit!;
     // Po serwisie bolid stoi w swoim boksie, aż pas szybki będzie wolny.
-    if (pit.waitingInBox(car) && pit.releaseClear(car, this._state.cars.values())) car.pitReleased = true;
+    // Reakcja kierowcy: po zwolnieniu pasa rusza z opóźnieniem (reaction), o ile pas nadal wolny.
+    if (pit.waitingInBox(car)) {
+      const clear = pit.releaseClear(car, this._state.cars.values());
+      if (clear && !this.pitReleaseAt.has(car.driverId)) {
+        const driver = this.driverMap.get(car.driverId);
+        const delay = PIT_REACTION_MAX_S * (1 - clamp(driver?.attributes.reaction ?? 50, 0, 100) / 100);
+        this.pitReleaseAt.set(car.driverId, simTime + delay);
+      }
+      const at = this.pitReleaseAt.get(car.driverId);
+      if (clear && at !== undefined && simTime >= at) {
+        car.pitReleased = true;
+        this.pitReleaseAt.delete(car.driverId);
+      }
+    }
     const speedCap = pit.waitingInBox(car) ? 0 : pit.queueCap(car, this._state.cars.values());
     car.pitLane = pit.onLine(car) ? 'fast' : 'work';
     const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap } as const;
@@ -441,6 +458,7 @@ export class Game {
     if (car.pitPhase === 'toBox' && pit.reachedBox(car, sPit, car.speed)) {
       this.physics.halt(car);
       car.pitReleased = false;
+      this.pitReleaseAt.delete(car.driverId);
       car.pitLane = 'work';
       pit.startStop(car);
       car.trackDistance = pit.mapToMain(sPit);
@@ -608,9 +626,11 @@ const CORNER_MARGIN_SKILL = 0.1;
 function driverFactors(driver: Driver | undefined, form: number): ProfileDriverFactors {
   const braking = clamp((driver?.attributes.braking ?? 50) / 100, 0, 1);
   const cornering = clamp((driver?.attributes.cornering ?? 50) / 100, 0, 1);
+  const pace = clamp(driver?.attributes.pace ?? 50, 0, 100);
   return {
     corner: clamp(CORNER_MARGIN_BASE + CORNER_MARGIN_SKILL * cornering + form, 0, 1),
     braking: 0.9 + 0.1 * braking,
+    pace: 1 + PACE_SPREAD * (pace - 50) / 50,
   };
 }
 
