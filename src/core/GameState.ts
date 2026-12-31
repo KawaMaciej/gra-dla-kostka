@@ -104,6 +104,8 @@ export interface CarState {
   pitS: number;
   /** Czy bolid zajął box inny niż przydzielony na starcie (ETAP 7-b). */
   pitBoxReassigned: boolean;
+  /** Czy bolid po serwisie dostał zgodę na wyjazd z boksu (pas szybki wolny). */
+  pitReleased: boolean;
   /** Rodzaj naprawy w bieżącym/ostatnim postoju. */
   pitRepair: PitRepair;
   /** Liczba wykonanych pit stopów. */
@@ -204,6 +206,7 @@ export function makeCarState(driverId: string, sectorCount = 3): CarState {
     pitLane: 'fast',
     pitS: 0,
     pitBoxReassigned: false,
+    pitReleased: false,
     pitBoxS: 0,
     pitRepair: 'standard',
     pitStops: 0,

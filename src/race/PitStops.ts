@@ -19,7 +19,7 @@ import type { CarState } from '../core/GameState';
 import type { TrackGeometry } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { TYRE_COMPOUNDS, type TyreCompound } from '../physics/Tyres';
-import { BOX_SLOT_M, BOX_SLOTS, WORK_RAMP_M, buildWorkLaneGeometry, workZoneHalf } from './PitLanes';
+import { BOX_SLOT_M, BOX_SLOTS, buildBoxLaneGeometry, boxLaneOffsetAt, workZoneHalf } from './PitLanes';
 import {
   FUEL_CAPACITY_KG,
   FUEL_PER_LAP_KG,
@@ -62,24 +62,15 @@ export const PIT_BOX_DECEL = 12;
 const BOX_TOLERANCE_M = 2;
 /** Odstęp (m, skala pit lane) utrzymywany za bolidem stojącym lub jadącym przed nim w pit lane. */
 export const PIT_QUEUE_GAP_M = 14;
-/** Ile metrów (skala pit lane) przed wracającym bolidem na pasie roboczym musi być wolne przy powrocie na pas szybki. */
-export const RETURN_CLEARANCE_M = 40;
-/**
- * Zapas (m, skala toru głównego) od wjazdu do pit lane: bolid planujący postój, który jest bliżej
- * niż ta odległość, wjeżdża z prędkości do PIT_LANE_SPEED i zdąży dogonić wracający bolid zanim
- * skończy boczne zsunięcie na pas szybki (zsunięcie 6 m zajmuje ~15-20 m jazdy). Wracający czeka.
- */
-export const RETURN_ENTRY_CLEARANCE_M = 80;
-/**
- * Zapas za wracającym bolidem (m, skala pit lane) na OBU pasach: bolid jadący tuż za wracającym
- * (pasem szybkim lub roboczym, z prędkości do PIT_LANE_SPEED ≈ 22 m/s) zdąży dojechać do strefy
- * zsunięcia, zanim wracający skończy boczne zjeżdżanie na pas szybki (~2-3 s jazdy).
- * Bolid za wracającym wyprzedaje zatrzymane boksy pasem szybkim i może zmienić pas na roboczy —
- * okno 14 m (PIT_QUEUE_GAP_M) tego nie łapie.
- */
-export const RETURN_MERGE_BEHIND_M = 70;
 /** Hamowanie w kolejce pit lane (m/s²) — zapas względem realnego hamowania. */
 export const PIT_QUEUE_DECEL = 5;
+/** Od tego odsunięcia (m) od pasa szybkiego bolid nie blokuje już przejazdu. */
+export const PIT_OFF_LINE_M = 4;
+/** Wyjazd z boksu: minimalny wolny odstęp na pasie szybkim przed boksem (m). */
+export const RELEASE_AHEAD_M = 10;
+/** Wyjazd z boksu: minimalny odstęp za boksem (m) i dodatkowy zapas w sekundach jazdy nadjeżdżającego. */
+export const RELEASE_BEHIND_M = 14;
+export const RELEASE_BEHIND_S = 1.6;
 const STOPPED_SPEED = 0.6;
 /** Odległość (m) przed wjazdem, od której bolid zaczyna hamować na torze. */
 export const PIT_APPROACH_M = 300;
@@ -96,7 +87,7 @@ export function planPitStop(gridIndex: number, totalLaps: number): { afterLap: n
  *
  * Dwie skale dystansów (ETAP 11 — ujednolicone oznaczenia):
  *  - skala pit lane (metry wzdłuż linii pit lane, 0 na wjazde, `pitLength` na wyjściu):
- *    `pitLength`, `boxS`, `fastStopS` oraz `CarState.pitS` / `CarState.pitBoxS`,
+ *    `pitLength`, `boxS` oraz `CarState.pitS` / `CarState.pitBoxS`,
  *  - skala toru głównego (oś toru): `entryS`, `exitS`, `mainLength` oraz `CarState.trackDistance`.
  * Jednostkowe przejście między skalami: `mapToMain` / `scale` (PitStopController).
  */
@@ -114,17 +105,12 @@ export interface PitLaneLayout {
   boxS: number;
   /** Długość toru głównego (m). */
   mainLength: number;
-  /** Ramka pasa roboczego (ETAP 7-a): ta sama indeksacja co `frame`, przesunięta w strefie boksów. */
-  workFrame: TrackFrame;
+  /** Linia jazdy bolidu z boksem w `boxS`: pas szybki z krótkim zjazdem do boksu (ta sama indeksacja co `frame`). */
+  boxFrame: (boxS: number) => TrackFrame;
   /** Liczba slotów boksów w strefie serwisowej (domyślnie BOX_SLOTS; grid 22 bolidów → 22 boksy). */
   slots: number;
   /** Połowa strefy boksów (m, skala PIT LANE) — wyprowadzona z `slots` (workZoneHalf). */
   zoneHalf: number;
-  /**
-   * Koniec strefy zmiany pasów (m, skala PIT LANE): tu pas roboczy znów pokrywa się z szybkim.
-   * Bolid jadący pasem szybkim, który nie zdążył zmienić pasa, zatrzymuje się dopiero tutaj.
-   */
-  fastStopS: number;
 }
 
 /**
@@ -153,14 +139,15 @@ export function buildPitLayout(geometry: TrackGeometry, slots: number = BOX_SLOT
   if (!p.geometry) return null;
   const frame = new TrackFrame(p.geometry);
   const zoneHalf = workZoneHalf(slots);
+  const fast = p.geometry;
+  const boxFrames = new Map<number, TrackFrame>();
   return {
     frame,
-    // Geometria pasa roboczego w danych toru jest wypalona dla domyślnych 20 slotów;
-    // dla innej liczby slotów przeliczamy ją z geometrii pasa szybkiego.
-    workFrame: slots === BOX_SLOTS
-      ? new TrackFrame(p.workGeometry ?? p.geometry)
-      : new TrackFrame(buildWorkLaneGeometry(p.geometry, p.boxPitDistance, zoneHalf)),
-    fastStopS: p.boxPitDistance + zoneHalf + WORK_RAMP_M,
+    boxFrame: (boxS: number) => {
+      let f = boxFrames.get(boxS);
+      if (!f) boxFrames.set(boxS, (f = new TrackFrame(buildBoxLaneGeometry(fast, boxS))));
+      return f;
+    },
     exitProfile: new Float64Array(frame.count).fill(PIT_LANE_SPEED),
     entryS: p.entryDistance,
     exitS: p.exitDistance,
@@ -186,74 +173,44 @@ export class PitStopController {
     return this.layout.boxS + centred * BOX_SLOT_M;
   }
 
-  /**
-   * Czy dwa bolidy jadą po wspólnej linii, więc jeden może za drugim tworzyć kolejkę.
-   * Na pasach równoległych (przed strefą połączenia) tylko bolidy na tym samym pasie.
-   * Od końca strefy boksów pasy się łączą — wtedy wszystkie bolidy jadą jedną linią.
-   */
-  sharesLine(a: CarState, b: CarState): boolean {
-    if (a.pitLane === b.pitLane) return true;
-    return Math.max(a.pitS, b.pitS) >= this.layout.boxS + this.layout.zoneHalf;
+  /** Odsunięcie bolidu od pasa szybkiego (m) wynikające z jego zjazdu do boksu. */
+  offsetOf(car: CarState): number {
+    return boxLaneOffsetAt(car.pitS, car.pitBoxS);
+  }
+
+  /** Czy bolid po serwisie czeka jeszcze w boksie na wolny pas szybki. */
+  waitingInBox(car: CarState): boolean {
+    return car.pitPhase === 'exiting' && !car.pitReleased;
+  }
+
+  /** Czy bolid zajmuje pas szybki (nie stoi w boksie i nie jest odsunięty w zatokę). */
+  onLine(car: CarState): boolean {
+    if (car.pitPhase === 'stopping' || this.waitingInBox(car)) return false;
+    return this.offsetOf(car) < PIT_OFF_LINE_M;
   }
 
   /**
-   * Czy bolid może przejść z pasa szybkiego na roboczy. Dozwolone w strefie narastania
-   * (przesunięcie 0, bez skoku) i przed własnym boksem. Sprawdzane osobno dla każdego tiku.
+   * Czy bolid po serwisie może ruszyć z boksu: na pasie szybkim nikt nie jest tuż przed boksem
+   * ani nie nadjeżdża z tyłu, także bolid, który właśnie rusza z sąsiedniego boksu.
+   * Czekający stoi w zatoce, więc nikogo nie blokuje i nie może dojść do zakleszczenia.
    */
-  canSwitchToWork(car: CarState): boolean {
-    if (car.pitLane !== 'fast' || car.pitPhase !== 'toBox') return false;
-    const from = this.layout.boxS - this.layout.zoneHalf - WORK_RAMP_M;
-    return car.pitS >= from && car.pitS <= car.pitBoxS + BOX_TOLERANCE_M;
-  }
-
-  /**
-   * Czy bolid po serwisie może wrócić na pas szybki: jest za strefą zmiany (pasy się pokrywają)
-   * i pas szybki jest wolny tuż przed nim i za nim.
-   */
-  canSwitchToFast(car: CarState, cars: Iterable<CarState>): boolean {
-    if (car.pitLane !== 'work' || car.pitPhase !== 'exiting') return false;
-    // Po wymianie opon wraca od razu, gdy opuścił własny boks (nie czeka na koniec strefy),
-    // żeby nie zostawać na pasie roboczym za bolidami stojącymi w kolejnych boksach.
-    if (car.pitS < car.pitBoxS + BOX_TOLERANCE_M + 2) return false;
+  releaseClear(car: CarState, cars: Iterable<CarState>): boolean {
     for (const other of cars) {
-      if (other === car || other.retired) continue;
-      if (!other.inPit) {
-        // Bolid planujący postój tuż przed wjazdem: wjedzie z prędkości do PIT_LANE_SPEED i dogoni
-        // wracającego w trakcie bocznego zsunięcia na pas szybki — wracający czeka przed zsunięciem.
-        if (this.isPlanned(other) && this.distanceToEntry(other.trackDistance) < RETURN_ENTRY_CLEARANCE_M) return false;
-        continue;
-      }
-      if (other.pitLane === 'fast') {
-        // Bolid na pasie szybkim za wracającym może zmienić pas na roboczy i dogonić go w trakcie
-        // zsunięcia — zapas RETURN_MERGE_BEHIND_M zamiast samej kolejki; przed: tuż za linią kolizja.
-        if (other.pitS >= car.pitS - RETURN_MERGE_BEHIND_M && other.pitS <= car.pitS + PIT_QUEUE_GAP_M) return false;
-      } else if (other.pitS >= car.pitS - RETURN_MERGE_BEHIND_M && other.pitS <= car.pitS + RETURN_CLEARANCE_M) {
-        // Bolid na pasie roboczym tuż za lub przed wracającym (np. wjeżdżający do boksu): przecięcie
-        // linii w jego pobliżu grozi kontaktem, więc czeka, aż pas będzie wolny.
-        return false;
-      }
+      if (other === car || !other.inPit || other.retired) continue;
+      if (other.pitPhase === 'stopping' || this.waitingInBox(other)) continue;
+      // Odsunięty głęboko w swoją zatokę i dopiero do niej wjeżdżający nie przeszkadza.
+      if (other.pitPhase === 'toBox' && !this.onLine(other)) continue;
+      const d = other.pitS - car.pitS;
+      if (d >= 0 && d < RELEASE_AHEAD_M) return false;
+      if (d < 0 && -d < RELEASE_BEHIND_M + other.speed * RELEASE_BEHIND_S) return false;
     }
     return true;
   }
 
   /**
-   * Czy pas roboczy jest wolny do własnego boksu: żaden bolid na pasie roboczym nie stoi
-   * ani nie jedzie między bieżącą pozycją a boksem. Bolid, który zatrzymał się wcześniej
-   * w boksie, blokuje; wtedy wyprzedza go pasem szybkim i wraca na pas roboczy za nim.
-   */
-  workClear(car: CarState, cars: Iterable<CarState>): boolean {
-    for (const other of cars) {
-      if (other === car || !other.inPit || other.retired || other.pitLane !== 'work') continue;
-      if (other.pitS >= car.pitS - BOX_TOLERANCE_M && other.pitS <= car.pitBoxS + BOX_TOLERANCE_M) return false;
-    }
-    return true;
-  }
-
-  /**
-   * Limit prędkości w pit lane wynikający z kolejki: bolid nie wyprzedza innego
-   * bolidu na wspólnej linii pit lane. Bolid jadący do boksu traktowany jest jako zatrzymujący
-   * się w swoim boksie (predykcja), a bolid stojący lub wyjeżdżający — po bieżącej prędkości.
-   * Hamuje tak, by zatrzymać się PIT_QUEUE_GAP_M za nim.
+   * Limit prędkości w pit lane wynikający z kolejki: bolid nie wyprzedza innego bolidu
+   * jadącego pasem szybkim. Bolidy w zatokach boksów są pomijane. Hamuje tak, by zatrzymać
+   * się PIT_QUEUE_GAP_M za bolidem przed sobą.
    *
    * Cała kalkulacja w SKALI PIT LANE (ETAP 11): limity prędkości i hamowanie dotyczą ruchu
    * po linii pit lane, więc dystans też liczymy po tej samej linii (`pitS`), a nie po zmapowanym
@@ -261,27 +218,14 @@ export class PitStopController {
    * skali pit lane) i gubiło kolejność przy wyjściu pit lane przecinającym s = 0 toru głównego.
    */
   queueCap(car: CarState, cars: Iterable<CarState>): number {
+    if (!this.onLine(car)) return Infinity;
     let best = Infinity;
     for (const other of cars) {
-      if (other === car || !other.inPit || other.retired) continue;
-      if (!this.sharesLine(car, other)) continue;
+      if (other === car || !other.inPit || other.retired || !this.onLine(other)) continue;
       const gap = other.pitS - car.pitS;
       if (gap <= 0) continue;
-      let cap: number;
-      if (other.pitPhase === 'toBox') {
-        // Zatrzyma się w swoim boksie (albo dalej, jeśli już go minął) — oba w skali pit lane.
-        const stopAt = Math.max(other.pitS, other.pitBoxS);
-        const predicted = Math.sqrt(2 * PIT_QUEUE_DECEL * Math.max(0, stopAt - car.pitS - PIT_QUEUE_GAP_M));
-        // Bolid zwalniający przed boksem może stanąć wcześniej niż przewidywano, więc ograniczamy też
-        // jego bieżącą prędkością. Stojący bolid nie zmienia przewidywania (inaczej dwa stojące by się blokowały).
-        const gapNow = Math.max(0, gap - PIT_QUEUE_GAP_M);
-        const current = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * gapNow);
-        cap = other.speed > STOPPED_SPEED ? Math.min(predicted, current) : predicted;
-      } else {
-        const g = Math.max(0, gap - PIT_QUEUE_GAP_M);
-        cap = Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * g);
-      }
-      best = Math.min(best, cap);
+      const g = Math.max(0, gap - PIT_QUEUE_GAP_M);
+      best = Math.min(best, Math.sqrt(other.speed * other.speed + 2 * PIT_QUEUE_DECEL * g));
     }
     return best;
   }
@@ -294,39 +238,6 @@ export class PitStopController {
   /** Czy bolid planuje zjazd na tym okrążeniu (jeszcze nie zjechał). */
   isPlanned(car: CarState): boolean {
     return car.pitStopAfterLap > 0 && car.pitStops === 0 && car.lapsCompleted >= car.pitStopAfterLap;
-  }
-
-  /**
-   * Wolny box przed bolidem (ETAP 7-b): bolid, który minął swój box, jadąc pasem szybkim,
-   * zajmuje najbliższy box przed sobą, jeśli nie jest zajęty przez inny bolid. Zwraca null,
-   * gdy takiego boksu nie ma w strefie zmiany.
-   */
-  freeBoxAhead(car: CarState, cars: Iterable<CarState>): number | null {
-    const others = [...cars].filter((c) => c !== car && c.inPit && !c.retired);
-    // Box zarezerwowany przez bolid w pit lane (jedzie do niego, stoi w nim albo już go minął).
-    // Bolidy spoza pit lane nie rezerwują boksów — zajmą wolny, gdy tam dojadą.
-    const occupied = (b: number) => others.some((o) => Math.abs(o.pitBoxS - b) < 1);
-    // Kandydaci: sloty strefy oraz 3 dodatkowe pozycje w rampie (offset pasa roboczego już maleje),
-    // żeby bolid, który minął środek strefy, miał jeszcze gdzie stanąć.
-    const limit = this.layout.fastStopS - BOX_SLOT_M / 2;
-    const slots = this.layout.slots;
-    for (let n = -slots / 2; n < slots / 2 + 3; n++) {
-      const b = this.layout.boxS + (n + 0.5) * BOX_SLOT_M;
-      if (b <= car.pitS + BOX_TOLERANCE_M) continue;
-      if (b > limit) break;
-      if (occupied(b)) continue;
-      return b;
-    }
-    return null;
-  }
-
-  /** Czy przydzielony box bolidu jest już zajęty przez inny bolid (stoi w nim lub jedzie na pas roboczy). */
-  boxTaken(car: CarState, cars: Iterable<CarState>): boolean {
-    for (const o of cars) {
-      if (o === car || !o.inPit || o.retired) continue;
-      if (Math.abs(o.pitBoxS - car.pitBoxS) < 1 && (o.pitLane === 'work' || o.pitPhase === 'stopping' || o.pitPhase === 'exiting')) return true;
-    }
-    return false;
   }
 
   /**

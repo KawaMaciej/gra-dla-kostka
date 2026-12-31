@@ -26,7 +26,7 @@ import {
 } from './VehicleDynamics';
 import { gripCoefficient, updateTyreTemperature } from './TireModel';
 import { TYRE_COMPOUNDS } from './Tyres';
-import { buildPitProfile, type PitLaneLayout } from '../race/PitStops';
+import { PIT_BOX_DECEL, PIT_LANE_SPEED, buildPitProfile, type PitLaneLayout } from '../race/PitStops';
 import {
   BARRIER_MARGIN_M,
   FUEL_BURN_PER_METER,
@@ -34,6 +34,13 @@ import {
   PHYSICS_SUBSTEPS,
   TIRE_WEAR_PER_METER,
 } from './constants';
+import { clamp } from '../utils/MathUtils';
+
+/** Ruch w pit lane: hamowanie/przyspieszenie (m/s²), prędkość dojazdu do boksu i długość dociągania do linii. */
+const PIT_MAX_DECEL = 25;
+const PIT_MAX_ACCEL = 10;
+const PIT_CREEP_SPEED = 1.5;
+const PIT_JOIN_M = 6;
 
 /** Stan pomocniczy fizyki dla jednego bolidu (nie trafia do GameState). */
 interface CarPhysics {
@@ -53,6 +60,9 @@ interface CarPhysics {
   s: number;
   /** Czy bolid jest poza asfaltem w poprzednim kroku. */
   offTrack: boolean;
+  /** Pit lane: odchyłka (m, świat) od linii z chwili wjazdu, wygaszana z drogą. */
+  railX: number;
+  railY: number;
 }
 
 export interface PhysicsStepResult {
@@ -105,6 +115,8 @@ export class PhysicsEngine {
       index: proj.index,
       s: proj.s,
       offTrack: false,
+      railX: 0,
+      railY: 0,
     };
     this.cars.set(car.driverId, runtime);
     this.refreshProfile(car);
@@ -118,50 +130,111 @@ export class PhysicsEngine {
   /**
    * Przełącza bolid z toru głównego na linię pit lane. Pozycja świata się nie zmienia —
    * bolid nie jest teleportowany. Na pasie szybkim profil prowadzi do końca strefy zmiany
-   * (`fastStopS`); profil do boksu ustawia `setPitLane`, gdy bolid przejdzie na pas roboczy.
+   * (linia i profil zależą od boksu bolidu: `car.pitBoxS`).
    * Zwraca s (m) na linii pit lane.
    */
   enterPit(car: CarState, layout: PitLaneLayout): number {
     const rt = this.requireRuntime(car.driverId);
     const v = car.vehicle;
+    // Bolid ma własną linię przez pit lane: pas szybki z krótkim zjazdem do swojego boksu.
+    const frame = layout.boxFrame(car.pitBoxS);
     const proj = layout.frame.project(v.x, v.y);
     // Linia pit lane jest zamknięta pętlą: punkt startu może wypaść tuż przed s = 0 (czyli przy końcu pętli).
     // Zawijamy s do (−L/2, L/2], żeby wjazd z toru zaczynał się od ~0.
-    const L = layout.frame.length;
+    const L = frame.length;
     const s = proj.s > L / 2 ? proj.s - L : proj.s;
     rt.pit = layout;
-    rt.frame = layout.frame;
-    // Na pasie szybkim bolid nie zatrzymuje się przed boksem: jedzie do końca strefy zmiany
-    // i dopiero tam (jeśli nie zmienił pasa) się zatrzyma. Profil do boksu ustawia setPitLane.
-    rt.profile = buildPitProfile(layout.frame, layout.fastStopS);
+    rt.frame = frame;
+    rt.profile = buildPitProfile(layout.frame, car.pitBoxS);
     rt.index = proj.index;
     rt.s = s;
     rt.offTrack = false;
+    const at = this.pitPoint(layout, frame, s);
+    rt.railX = v.x - at.x;
+    rt.railY = v.y - at.y;
     car.inPit = true;
     return s;
   }
 
   /**
-   * Zmiana pasa w pit lane (ETAP 7-a): bolid przechodzi na ramkę pasa roboczego (`'work'`)
-   * albo z powrotem na szybki (`'fast'`). Pozycja świata się nie zmienia — zmienia się
-   * linia, po której sterowanie prowadzi bolid. Zwraca s (m) na nowej ramce.
+   * Krok w pit lane: prędkość dąży do limitu (profil, kolejka, hamowanie do boksu), a pozycja
+   * leży dokładnie na linii bolidu (pas szybki + zjazd do własnego boksu). Model opon i kierownicy
+   * z toru nie nadąża za zjazdem o 6 m na kilkunastu metrach — bolid stawał częściowo na pasie
+   * szybkim. Tu nie ma dryfu: w boksie stoi dokładnie, a po postoju wraca na pas szybki.
    */
-  setPitLane(car: CarState, lane: 'fast' | 'work', boxS: number): number {
-    const rt = this.requireRuntime(car.driverId);
-    if (!rt.pit) throw new Error(`Bolid ${car.driverId} nie jest w pit lane`);
-    const frame = lane === 'work' ? rt.pit.workFrame : rt.pit.frame;
+  private stepPit(
+    car: CarState,
+    rt: CarPhysics,
+    pit: PitLaneLayout,
+    dt: number,
+    speedCap: number | undefined,
+  ): PhysicsStepResult {
     const v = car.vehicle;
-    // Ramki obu pasów mają ten sam układ punktów: szukamy w pobliżu bieżącego indeksu, bo globalna
-    // projekcja w pobliżu wjazdu potrafi trafić w odległy fragment pętli (bolid stawał w miejscu).
-    const proj = frame.project(v.x, v.y, rt.index);
-    const L = frame.length;
-    const s = proj.s > L / 2 ? proj.s - L : proj.s;
-    rt.frame = frame;
-    rt.index = proj.index;
-    rt.s = s;
-    // Na pasie roboczym bolid hamuje do swojego boksu; na szybkim profil nie zmienia się.
-    if (lane === 'work') rt.profile = buildPitProfile(rt.pit.frame, boxS);
-    return s;
+    const toBox = car.pitPhase === 'toBox';
+    const v0 = v.vx;
+    let target = toBox
+      ? Math.max(PIT_CREEP_SPEED, Math.min(PIT_LANE_SPEED, Math.sqrt(2 * PIT_BOX_DECEL * Math.max(0, car.pitBoxS - rt.s))))
+      : rt.profile[rt.index];
+    if (speedCap !== undefined && Number.isFinite(speedCap)) target = Math.min(target, speedCap);
+    let speed = Math.max(0, v0 + clamp(target - v0, -PIT_MAX_DECEL * dt, PIT_MAX_ACCEL * dt));
+    let sNow = rt.s + speed * dt;
+    if (toBox && sNow >= car.pitBoxS) {
+      sNow = Math.max(rt.s, car.pitBoxS);
+      speed = 0;
+    }
+    const deltaS = sNow - rt.s;
+
+    // Indeksy i dystanse z pasa szybkiego, położenie z linii bolidu (ta sama indeksacja).
+    const at = this.pitPoint(pit, rt.frame, sNow);
+    // Odchyłka z chwili wjazdu wygasa z przejechaną drogą, więc bolid nie przeskakuje na linię.
+    const decay = Math.exp(-deltaS / PIT_JOIN_M);
+    rt.railX *= decay;
+    rt.railY *= decay;
+    const x = at.x + rt.railX;
+    const y = at.y + rt.railY;
+    if (deltaS > 1e-4) v.psi = Math.atan2(y - v.y, x - v.x);
+    v.x = x;
+    v.y = y;
+    v.vx = speed;
+    v.vy = 0;
+    v.yawRate = 0;
+    v.steerAngle = 0;
+    v.ax = (speed - v0) / dt;
+    v.ay = 0;
+
+    rt.s = sNow;
+    rt.index = at.index;
+    rt.offTrack = false;
+
+    car.position.set(v.x, v.y);
+    car.heading = v.psi;
+    car.speed = speed;
+    car.targetSpeed = target;
+    car.throttle = speed > v0 ? 0.4 : 0;
+    car.brake = speed < v0 || speed === 0 ? 1 : 0;
+    car.lateralOffset = 0;
+    car.offTrack = false;
+    car.inPit = true;
+
+    const distance = Math.max(0, deltaS);
+    car.fuel = Math.max(0, car.fuel - distance * FUEL_BURN_PER_METER);
+    car.tireWear = Math.min(1, car.tireWear + distance * TIRE_WEAR_PER_METER * TYRE_COMPOUNDS[car.tyreCompound].wearMul);
+    car.tireTemp = updateTyreTemperature(car.tireTemp, 0, 0, speed, dt);
+
+    return { s: sNow, deltaS, crossedLine: false };
+  }
+
+  /** Punkt linii bolidu dla dystansu `s` na pasie szybkim (interpolacja między punktami). */
+  private pitPoint(pit: PitLaneLayout, line: TrackFrame, s: number): { x: number; y: number; index: number } {
+    const fast = pit.frame;
+    const L = fast.length;
+    const next = fast.indexAt(s);
+    const prev = (next - 1 + fast.count) % fast.count;
+    const into = (((s - fast.distanceAt(prev)) % L) + L) % L;
+    const u = clamp(into / fast.segmentLength(prev), 0, 1);
+    const a = line.pointAt(prev);
+    const b = line.pointAt(next);
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, index: u < 0.5 ? prev : next };
   }
 
   /** Po serwisie: profil prędkości prowadzi już do wyjścia z pit lane (bez zatrzymania w boksie). */
@@ -221,9 +294,10 @@ export class PhysicsEngine {
     const rt = this.requireRuntime(car.driverId);
     const v = car.vehicle;
     const params = this.paramsFor(car, rt);
+    // W pit lane bolid jest prowadzony po linii (bez dynamiki bocznej) — patrz stepPit.
+    if (rt.pit) return this.stepPit(car, rt, rt.pit, dt, options?.decision?.speedCap);
     const frame = rt.frame;
     const frameLength = frame.length;
-    const inPit = rt.pit !== null;
 
     const grip =
       gripCoefficient(this.specFor(car, rt).baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) *
@@ -239,7 +313,8 @@ export class PhysicsEngine {
       frame,
       index: rt.index,
       profile: rt.profile,
-      laneBias: inPit ? 0 : rt.laneBias + (decision?.laneAdjust ?? 0),
+      laneBias: rt.laneBias + (decision?.laneAdjust ?? 0),
+      laneTarget: decision?.laneTarget,
       speedCap: decision && Number.isFinite(decision.speedCap) ? decision.speedCap : undefined,
     });
 
@@ -262,20 +337,17 @@ export class PhysicsEngine {
     const avgFy = sumFy / PHYSICS_SUBSTEPS;
 
     // Rzut na tor: nowe s, odchylenie boczne, indeks do podpowiedzi.
-    // Na linii pit lane bandy nie ma (bolid jedzie po własnym pasie).
     let proj = frame.project(v.x, v.y, rt.index);
-    if (!inPit && this.applyBarrier(v, proj, frame)) proj = frame.project(v.x, v.y, proj.index);
-    // Linia pit lane to pętla: s tuż za startem może wyjść przy końcu pętli — zawijamy do (−L/2, L/2].
+    if (this.applyBarrier(v, proj, frame)) proj = frame.project(v.x, v.y, proj.index);
     let sNow = proj.s;
-    if (inPit && sNow > frameLength / 2) sNow -= frameLength;
     let deltaS = sNow - rt.s;
     if (deltaS > frameLength / 2) deltaS -= frameLength;
     else if (deltaS < -frameLength / 2) deltaS += frameLength;
-    const crossedLine = !inPit && rt.s + deltaS >= frameLength;
+    const crossedLine = rt.s + deltaS >= frameLength;
 
     rt.index = proj.index;
     rt.s = sNow;
-    rt.offTrack = !inPit && Math.abs(proj.d) > frame.width[proj.index] / 2;
+    rt.offTrack = Math.abs(proj.d) > frame.width[proj.index] / 2;
 
     // Stan bolidu dla UI / rysowania / klasyfikacji.
     car.position.set(v.x, v.y);
@@ -286,7 +358,7 @@ export class PhysicsEngine {
     car.brake = control.brake;
     car.lateralOffset = proj.d;
     car.offTrack = rt.offTrack;
-    car.inPit = inPit;
+    car.inPit = false;
 
     // Zużycie zasobów — proporcjonalne do przejechanej drogi i obciążenia opon.
     const distance = Math.max(0, deltaS);

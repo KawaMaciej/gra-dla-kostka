@@ -33,6 +33,8 @@ export interface ControlInput {
   profile: Float64Array;
   /** Indywidualne przesunięcie kierowcy względem linii wyścigowej (m). */
   laneBias: number;
+  /** Pas ruchu (m od osi); gdy podany, zastępuje linię wyścigową. */
+  laneTarget?: number;
   /** Dodatkowy limit prędkości (m/s) z decyzji AI lub kolejki pit lane; wpływa na gaz i hamulec. */
   speedCap?: number;
 }
@@ -92,7 +94,7 @@ export function brakingRequirement(
  * Prędkość: regulator P wg profilu + hamowanie wyprzedzające przed zakrętem.
  */
 export function computeControl(input: ControlInput): ControlCommand {
-  const { vehicle, params, frame, index, profile, laneBias } = input;
+  const { vehicle, params, frame, index, profile, laneBias, laneTarget } = input;
   const speed = Math.hypot(vehicle.vx, vehicle.vy);
   const wheelbase = params.spec.wheelbase;
 
@@ -101,7 +103,7 @@ export function computeControl(input: ControlInput): ControlCommand {
   // PhysicsEngine — a nie ±4,5 m linii wyścigowej: dzięki temu zmiana toru
   // nakazana przez AI (wyprzedzanie, omijanie) faktycznie jest wykonalna.
   const aimLimit = frame.width[index] / 2 - BARRIER_MARGIN_M;
-  const aim = clamp(frame.lineOffsetAt(index) + laneBias, -aimLimit, aimLimit);
+  const aim = clamp(laneTarget ?? frame.lineOffsetAt(index) + laneBias, -aimLimit, aimLimit);
 
   // Feedforward: kąt kół, który sam ustawia bolid na łuku linii jazdy.
   const kappa = frame.signedLineCurvatureAt(index, aim);

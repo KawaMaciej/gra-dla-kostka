@@ -282,7 +282,10 @@ export class Game {
 
     // ETAP 4: kolizje po ruchu wszystkich bolidów w tym tiku.
     // Zdarzenie i pamięć unikania tylko na początku kontaktu pary (nie co tik).
-    const contacts = resolveCollisions(running);
+    // Pit lane i tor to osobne pasy (przy wjeździe i wyjściu linie się nakładają), więc bolid
+    // zjeżdżający nie zderza się z przejeżdżającym. Bolidy w pit lane jadą po szynie, a odstępy
+    // pilnuje kolejka (queueCap); zderzenie między nimi tylko zamrażało kolejkę (zator przy wjeździe).
+    const contacts = resolveCollisions(running.filter((c) => !c.inPit));
     const activeNow = new Set<string>();
     for (const c of contacts) {
       const key = c.aId < c.bId ? `${c.aId}|${c.bId}` : `${c.bId}|${c.aId}`;
@@ -426,36 +429,19 @@ export class Game {
    */
   private tickInPit(car: CarState, dt: number, simTime: number): void {
     const pit = this.pit!;
-    // Kolejka: bolid nie wyprzedza innego bolidu na linii pit lane.
-    const queueCap = pit.queueCap(car, this._state.cars.values());
-    // ETAP 7-b: bolid na pasie szybkim minął swój box albo box jest zajęty — zajmuje najbliższy
-    // wolny box przed sobą (box przydzielony na starcie nie jest rezerwacją na cały wyścig).
-    if (car.pitPhase === 'toBox' && car.pitLane === 'fast' &&
-        (car.pitS > car.pitBoxS + 2 || pit.boxTaken(car, this._state.cars.values()))) {
-      const free = pit.freeBoxAhead(car, this._state.cars.values());
-      if (free !== null && free !== car.pitBoxS) {
-        car.pitBoxS = free;
-        car.pitBoxReassigned = true;
-      }
-    }
-    // ETAP 7-a: bolid jadący do boksu przechodzi na pas roboczy, gdy jest w strefie zmiany
-    // i pas do jego boksu jest wolny. Inaczej wyprzedza zatrzymany bolid pasem szybkim.
-    if (pit.canSwitchToWork(car) && pit.workClear(car, this._state.cars.values())) {
-      car.pitS = this.physics.setPitLane(car, 'work', car.pitBoxS);
-      car.pitLane = 'work';
-    }
-    // Po serwisie wraca na pas szybki, gdy pasy się już połączyły i pas szybki jest wolny.
-    if (pit.canSwitchToFast(car, this._state.cars.values())) {
-      car.pitS = this.physics.setPitLane(car, 'fast', car.pitBoxS);
-      car.pitLane = 'fast';
-    }
-    const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap: queueCap } as const;
+    // Po serwisie bolid stoi w swoim boksie, aż pas szybki będzie wolny.
+    if (pit.waitingInBox(car) && pit.releaseClear(car, this._state.cars.values())) car.pitReleased = true;
+    const speedCap = pit.waitingInBox(car) ? 0 : pit.queueCap(car, this._state.cars.values());
+    car.pitLane = pit.onLine(car) ? 'fast' : 'work';
+    const decision = { mode: 'normal', targetId: null, laneAdjust: 0, speedCap } as const;
     const result = this.physics.step(car, dt, { decision });
     const sPit = result.s;
     car.pitS = sPit;
 
     if (car.pitPhase === 'toBox' && pit.reachedBox(car, sPit, car.speed)) {
       this.physics.halt(car);
+      car.pitReleased = false;
+      car.pitLane = 'work';
       pit.startStop(car);
       car.trackDistance = pit.mapToMain(sPit);
       return;

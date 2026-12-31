@@ -131,3 +131,10 @@ export const OVERTAKE_STRAIGHT_KAPPA = 0.002;
 
 /** Odstęp (m) bandy od krawędzi asfaltu — bolid nie przekracza tej linii (ETAP 4). */
 export const BARRIER_MARGIN_M = 0.3;
+
+/** Rozstaw trzech pasów ruchu na torze (m od osi): −4, 0, +4. Mieści trzy bolidy obok siebie (dysk 3,2 m) na asfalcie 12 m. */
+export const TRACK_LANE_M = 4;
+/** Od tego odstępu (m) bolid przed szuka sobie wolnego pasa. */
+export const LANE_SEEK_GAP_M = 30;
+/** O tyle metrów więcej wolnego miejsca musi dawać inny pas, żeby opłacało się zmienić. */
+export const LANE_GAIN_M = 8;

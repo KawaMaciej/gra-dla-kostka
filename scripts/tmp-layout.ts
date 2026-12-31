@@ -1,0 +1,11 @@
+import './support/svgStub';
+import { makeTrack } from './support/fixtures';
+const { buildPitLayout, PitStopController } = await import('../src/race/PitStops');
+const { BOX_SLOT_M, WORK_RAMP_M } = await import('../src/race/PitLanes');
+const track = makeTrack('circuit-02', 12);
+const g = (track as any).geometry ?? (track as any);
+const l = buildPitLayout(g, 22)!;
+const c = new PitStopController(l);
+console.log('boxS', l.boxS.toFixed(1), 'zoneHalf', l.zoneHalf.toFixed(1), 'fastStopS', l.fastStopS.toFixed(1), 'WORK_RAMP', WORK_RAMP_M, 'BOX_SLOT', BOX_SLOT_M, 'pitLength', l.pitLength.toFixed(1));
+const boxes = [...Array(22).keys()].map(c.boxFor.bind(c));
+console.log('boxes:', boxes.map((b) => b.toFixed(1)).join(' '));

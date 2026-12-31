@@ -7,14 +7,10 @@
  *  - adaptacja prędkości docelowej do bolidu przed (nie wjeżdżać w tyłek),
  *  - pamięć kontaktu: chwilowe odjechanie od linii po kolizji.
  *
- * ETAP 13 — zdecydowane wyprzedzanie:
- *  - budżet boczny liczony od KRAWĘDZI asfaltu (tak samo ograniczenie, które
- *    egzekwuje PhysicsEngine), nie od linii jazdy — w zakręcie zawsze zostaje
- *    miejsce na odjazd, zamiast zera przy wewnętrznej linii,
- *  - manewr w dwóch fazach z histerezą: decyzja o commicie zapada się raz
- *    (wymagane miejsce ≥ pół korytarza + krzywizna „wyjście z zakrętu / prosta”)
- *    i TRWA, aż cel zniknie z przodu, minie timeout albo strona zostanie zamknięta
- *    — zamiast przeliczania co tik i ditheringu, który nie wynosił z korytarza.
+ * Trzy pasy ruchu (−4, 0, +4 m od osi):
+ *  - bez przeszkód bolid jedzie linią wyścigową,
+ *  - zablokowany wybiera wolny sąsiedni pas i trzyma go, aż minie cel,
+ *  - z bolidem obok trzyma swój pas, więc można jechać po dwóch i trzech.
  *
  * Decyzje są deterministyczne (atrybuty kierowcy + stan wyścigu),
  * bez RNG — powtarzalność wyścigu jest założeniem projektowym.
@@ -32,15 +28,12 @@ import {
   FOLLOW_GAIN,
   FOLLOW_GAP_M,
   FOLLOW_MAX_BRAKE,
-  OVERTAKE_AHEAD_M,
-  OVERTAKE_COMMIT_MIN_M,
-  OVERTAKE_COMMIT_ROOM_M,
-  OVERTAKE_COMMIT_SHIFT_M,
+  LANE_GAIN_M,
+  LANE_SEEK_GAP_M,
   OVERTAKE_COMMIT_TIMEOUT_S,
-  OVERTAKE_EXIT_DROP,
   OVERTAKE_GIVE_UP_M,
   OVERTAKE_LOOKAHEAD_M,
-  OVERTAKE_STRAIGHT_KAPPA,
+  TRACK_LANE_M,
 } from './constants';
 
 /** Tryb jazdy kierowcy w bieżącym odcinku. */
@@ -56,6 +49,8 @@ export interface AIDecision {
   laneAdjust: number;
   /** Limit prędkości docelowej (m/s) względem bolidu przed; Infinity = brak. */
   speedCap: number;
+  /** Pas ruchu: cel odchylenia od osi toru (m); brak = linia wyścigowa. */
+  laneTarget?: number;
 }
 
 /** Stan pamięci kierowcy — per kierowca. */
@@ -70,10 +65,8 @@ interface AvoidMemory {
 interface OvertakeCommit {
   /** Id bolidu, którego wyprzedzamy. */
   targetId: string;
-  /** Wybrana strona (+1/−1). */
-  side: number;
-  /** Boczne przesunięcie (m) — wynoszenie spoza korytarza „tego samego pasa”. */
-  shift: number;
+  /** Wybrany pas: odchylenie od osi toru (m). */
+  lane: number;
   /** Czas startu manewru (s symulacji) — limit OVERTAKE_COMMIT_TIMEOUT_S. */
   startedAt: number;
 }
@@ -146,88 +139,58 @@ export class DriverAI {
       this.avoid.delete(car.driverId);
     }
 
-    // 2. Trwający commit (ETAP 13): histereza — manewr podtrzymujemy, aż cel
-    // zniknie z przodu (wygrane lub porzucone), minie timeout albo strona zostanie
-    // zamknięta. Boczny odjazd jest zdecydowany (bez przeliczania co tik), ale
-    // regulator odstępu zostaje: nearest-ahead może być kimś innym niż cel
-    // (np. autem w linii odjazdu), a wjazd z pełną prędkością w tył koledzy
-    // kończył się tarciem.
+    // 2. Trwający commit: trzymamy wybrany pas, aż cel zostanie z tyłu lub daleko z przodu.
+    const half = this.frame.width[this.frame.indexAt(car.trackDistance)] / 2;
+    const limit = Math.max(0, half - BARRIER_MARGIN_M);
     const running = this.commit.get(car.driverId);
     if (running) {
       const target = cars.find((o) => o.driverId === running.targetId) ?? null;
       const alive = target !== null && !target.retired && target.finishTime === null;
-      const gap = alive && target ? this.gapAhead(car, target) : Infinity;
+      const ds = alive && target ? this.signedGap(car, target) : 0;
+      // Po minięciu celu pas trzymamy, dopóki jest obok — powrót od razu na linię to kontakt bokiem.
       const stillWorth =
-        alive && gap > 0 && gap <= OVERTAKE_GIVE_UP_M &&
-        simTime - running.startedAt <= OVERTAKE_COMMIT_TIMEOUT_S &&
-        this.sideRoom(car, cars, running.side) >= OVERTAKE_COMMIT_ROOM_M;
+        alive && ds > -ALONGSIDE_M && ds <= OVERTAKE_GIVE_UP_M &&
+        simTime - running.startedAt <= OVERTAKE_COMMIT_TIMEOUT_S;
       if (stillWorth && target) {
         decision.mode = 'overtaking';
         decision.targetId = target.driverId;
-        // Regulator odstępu względem NAJBLIŻSZEGO bolidu przed (nie tylko celu):
-        // przy dużym odstępie limit przewyższa prędkość celu, więc manewr nadal bisa,
-        // ale przy zbliżaniu poniżej FOLLOW_GAP_M hamujemy zamiast wjeżdżać z tyłu.
-        const ahead = this.findCarAhead(car, cars);
-        decision.speedCap = ahead
-          ? ahead.speed + clamp(FOLLOW_GAIN * (this.gapAhead(car, ahead) - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE)
-          : Infinity;
-        decision.laneAdjust = running.side * running.shift;
+        decision.laneTarget = running.lane;
       } else {
         this.commit.delete(car.driverId);
       }
     }
 
-    // 3. Bolid przed: ten sam korytarz (|Δd| mały) i w zasięgu widzenia.
+    // 3. Bolid przed w tym samym korytarzu: szukamy wolnego pasa z trzech.
     // Na gridzie (lapsCompleted < 0) bolidy jadą kolumną — bez manewrów.
-    const target = !this.commit.has(car.driverId) && car.lapsCompleted >= 0
-      ? this.findCarAhead(car, cars)
-      : null;
-    if (target) {
-      const gap = this.gapAhead(car, target);
-      // Atrybuty decydujące o jakości manewru są celu (obrona) i atakującego.
-      const attrs = this.attributesOf(target.driverId) ?? DEFAULT_ATTRIBUTES;
-
-      decision.targetId = target.driverId;
-      decision.mode = 'overtaking';
-
-      // Prędkość: regulator odstępu. Poniżej bezpiecznego odstępu limit spada
-      // poniżej prędkości celu, więc bolid odstaje i odstęp rośnie (bez tego
-      // bolid za liderem jechał z jego prędkością i stykał się z nim w kółko).
-      decision.speedCap = target.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
-
+    const ahead = car.lapsCompleted >= 0 ? this.findCarAhead(car, cars) : null;
+    if (ahead && !this.commit.has(car.driverId)) {
+      const gap = this.gapAhead(car, ahead);
+      decision.targetId = ahead.driverId;
       const myAttrs = this.attributesOf(car.driverId) ?? DEFAULT_ATTRIBUTES;
-      const overtakeSkill = clamp(myAttrs.overtaking / 100, 0, 1);
-      const defendSkill = clamp(attrs.defending / 100, 0, 1);
-      const room = this.roomOnSide(car, cars);
-      // Start committed manewru (ETAP 13): miejsce na wyniesienie z korytarza,
-      // atrybut wyprzedzania oraz krzywizna „wyjście z zakrętu / prosta” — nie
-      // startujemy w strefie hamowania, gdzie bolidy i tak się zlewają. Świeży
-      // kontakt też blokuje start: najpierw odjeżdżamy od linii (pamięć unikania).
-      const exitReady = this.cornerExitReady(this.frame.indexAt(car.trackDistance));
-      if (!memActive && room.free >= OVERTAKE_COMMIT_MIN_M && overtakeSkill > 0.35 && exitReady) {
-        const shift = Math.min(room.free, OVERTAKE_COMMIT_SHIFT_M);
-        this.commit.set(car.driverId, {
-          targetId: target.driverId,
-          side: room.side,
-          shift,
-          startedAt: simTime,
-        });
-        decision.laneAdjust = room.side * shift;
-        // Uwaga: limit prędkości zostaje regulator odstępu z sekcji 3 — decyzyjny
-        // jest odjazd boczny, nie jazda bez regulacji (patrz komentarz w sekcji 2).
-      } else if (defendSkill > 0.5 && gap < 25) {
-        // Obrona: zasłaniamy linię celu, ale bez szaleństw.
-        decision.mode = 'defending';
-        decision.laneAdjust = room.side * Math.min(1.5, room.free * 0.5) * defendSkill;
+      if (!memActive && gap <= LANE_SEEK_GAP_M && myAttrs.overtaking / 100 > 0.35) {
+        const lane = this.freeLane(car, cars, gap, limit);
+        if (lane !== null) {
+          this.commit.set(car.driverId, { targetId: ahead.driverId, lane, startedAt: simTime });
+          decision.mode = 'overtaking';
+          decision.laneTarget = lane;
+        }
       }
     }
 
-    // 4. Ograniczenia (ETAP 13): budżet boczny liczony od KRAWĘDZI asfaltu —
-    // ten sam limit, który egzekwuje PhysicsEngine (pół szerokości minus
-    // BARRIER_MARGIN_M). Wcześniej liczyliśmy od linii jazdy (±4.5 m), więc przy
-    // wewnętrznej linii w zakręcie zostawało ~0 m i kolejki nie dało się rozjeżdżyć.
-    const half = this.frame.width[this.frame.indexAt(car.trackDistance)] / 2;
-    const limit = Math.max(0, half - BARRIER_MARGIN_M);
+    // 4. Bez manewru, ale z bolidem obok: trzymamy swój pas, żeby na niego nie zjechać
+    // (dzięki temu da się jechać po dwóch i trzech obok siebie).
+    if (decision.laneTarget === undefined && !memActive && car.lapsCompleted >= 0 && this.hasNeighbour(car, cars)) {
+      decision.laneTarget = clamp(this.laneNearest(car.lateralOffset), -limit, limit);
+    }
+
+    // 5. Regulator odstępu: względem najbliższego bolidu w swoim korytarzu. Poniżej bezpiecznego
+    // odstępu limit spada poniżej jego prędkości, więc bolid nie wjeżdża w tył.
+    if (ahead) {
+      const gap = this.gapAhead(car, ahead);
+      decision.speedCap = ahead.speed + clamp(FOLLOW_GAIN * (gap - FOLLOW_GAP_M), -FOLLOW_MAX_BRAKE, FOLLOW_MAX_BRAKE);
+    }
+
+    // 6. Odjazd po kontakcie mieści się na asfalcie.
     const maxPlus = Math.max(0, limit - car.lateralOffset);
     const maxMinus = Math.max(0, limit + car.lateralOffset);
     decision.laneAdjust = clamp(decision.laneAdjust, -maxMinus, maxPlus);
@@ -240,7 +203,7 @@ export class DriverAI {
 
   /**
    * Bolid przed `car`: najbliższy wzdłużny w tym samym korytarzu bocznym
-   * (|Δd| < 2·CAR_RADIUS + 1) i w promieniu OVERTAKE_LOOKAHEAD_M.
+   * (|Δd| < 2·CAR_RADIUS + 0,4 — węziej niż rozstaw pasów) i w promieniu OVERTAKE_LOOKAHEAD_M.
    */
   private findCarAhead(car: CarState, cars: CarState[]): CarState | null {
     const L = this.frame.length;
@@ -258,7 +221,7 @@ export class DriverAI {
       if (gap <= 0 || gap > OVERTAKE_LOOKAHEAD_M) continue;
 
       // Ten sam korytarz?
-      if (Math.abs(other.lateralOffset - car.lateralOffset) > 2 * CAR_RADIUS + 1) continue;
+      if (Math.abs(other.lateralOffset - car.lateralOffset) > 2 * CAR_RADIUS + 0.4) continue;
 
       if (gap < bestGap) {
         bestGap = gap;
@@ -277,59 +240,55 @@ export class DriverAI {
     return Math.max(0, gap);
   }
 
+  /** Dystans wzdłużny ze znakiem od `car` do `other` (dodatni: `other` przed nami). */
+  private signedGap(car: CarState, other: CarState): number {
+    const L = this.frame.length;
+    let gap = other.trackDistance - car.trackDistance;
+    if (gap < -L / 2) gap += L;
+    else if (gap > L / 2) gap -= L;
+    return gap;
+  }
+
+  /** Najbliższy z trzech pasów (−TRACK_LANE_M, 0, +TRACK_LANE_M). */
+  private laneNearest(offset: number): number {
+    return clamp(Math.round(offset / TRACK_LANE_M), -1, 1) * TRACK_LANE_M;
+  }
+
   /**
-   * Strona do zmiany toru i wolne miejsce na niej: ta ze zwycięskim `sideRoom`.
-   * Wcześniej liczono to względem celu, przez co dwa bolidy obok siebie
-   * wybierały przeciwne strony i zderzały się bokiem (ETAP 4).
+   * Pas z największą wolną przestrzenią przed bolidem — tylko sąsiedni lub bieżący, bez bolidu
+   * obok i bez nadjeżdżającego tuż z tyłu. null, gdy żaden nie daje wyraźnie więcej niż obecne `gap`.
    */
-  private roomOnSide(car: CarState, cars: CarState[]): { side: number; free: number } {
-    let best = { side: 1, free: -Infinity };
-    for (const side of [1, -1]) {
-      const free = this.sideRoom(car, cars, side);
-      if (free > best.free) best = { side, free };
+  private freeLane(car: CarState, cars: CarState[], gap: number, limit: number): number | null {
+    const current = this.laneNearest(car.lateralOffset);
+    let best: number | null = null;
+    let bestFree = gap + LANE_GAIN_M;
+    for (const lane of [current - TRACK_LANE_M, current, current + TRACK_LANE_M]) {
+      if (Math.abs(lane) > TRACK_LANE_M) continue;
+      const aim = clamp(lane, -limit, limit);
+      let free = OVERTAKE_LOOKAHEAD_M;
+      for (const other of cars) {
+        if (other.driverId === car.driverId || other.retired || other.finishTime !== null) continue;
+        if (Math.abs(other.lateralOffset - aim) >= 2 * CAR_RADIUS) continue;
+        const ds = this.signedGap(car, other);
+        if (ds > ALONGSIDE_M) free = Math.min(free, ds);
+        else if (ds >= -ALONGSIDE_M - Math.max(0, other.speed - car.speed)) free = -1;
+      }
+      if (free > bestFree) {
+        best = aim;
+        bestFree = free;
+      }
     }
     return best;
   }
 
-  /**
-   * Wolne miejsce (m) po danej stronie: min(zapas do krawędzi asfaltu − promień
-   * bolidu, odstęp do bolidu jadącego obok po tej stronie − 2·promienie).
-   * Bolid obok (w zasięgu ±ALONGSIDE_M wzdłuż toru) blokuje stronę.
-   */
-  private sideRoom(car: CarState, cars: CarState[], side: number): number {
-    const L = this.frame.length;
-    const halfWidth = this.frame.width[this.frame.indexAt(car.trackDistance)] / 2;
-    const edge = side > 0 ? halfWidth - car.lateralOffset : halfWidth + car.lateralOffset;
-    let clearance = Infinity;
+  /** Czy tuż obok (wzdłużnie i bocznie) jedzie inny bolid. */
+  private hasNeighbour(car: CarState, cars: CarState[]): boolean {
     for (const other of cars) {
       if (other.driverId === car.driverId || other.retired || other.finishTime !== null) continue;
-      let ds = other.trackDistance - car.trackDistance;
-      if (ds < -L / 2) ds += L;
-      else if (ds > L / 2) ds -= L;
-      if (Math.abs(ds) > ALONGSIDE_M) continue;
-      const dLat = (other.lateralOffset - car.lateralOffset) * side;
-      if (dLat > 0) clearance = Math.min(clearance, dLat - 2 * CAR_RADIUS);
+      if (Math.abs(this.signedGap(car, other)) > ALONGSIDE_M) continue;
+      const dLat = Math.abs(other.lateralOffset - car.lateralOffset);
+      if (dLat >= CAR_RADIUS && dLat < TRACK_LANE_M + 1) return true;
     }
-    return Math.min(edge - CAR_RADIUS, clearance);
-  }
-
-  /**
-   * Czy tu (ETAP 13) można zaczynać zdecydowany manewr: wyjście z zakrętu —
-   * krzywizna wyraźnie spada w zasięgu OVERTAKE_AHEAD_M — albo wystarczająco
-   * prosta przed sobą. Nie startujemy w strefie hamowania: tam kolejki i tak
-   * się zlewają, a zamykanie drzwi atakującego jest najgroźniejsze.
-   */
-  private cornerExitReady(index: number): boolean {
-    const f = this.frame;
-    const k0 = Math.abs(f.curvature[index]);
-    let dist = 0;
-    let idx = index;
-    let kMin = Infinity;
-    while (dist < OVERTAKE_AHEAD_M) {
-      idx = (idx + 1) % f.count;
-      dist += f.segmentLength(idx);
-      kMin = Math.min(kMin, Math.abs(f.curvature[idx]));
-    }
-    return k0 - kMin >= OVERTAKE_EXIT_DROP || kMin <= OVERTAKE_STRAIGHT_KAPPA;
+    return false;
   }
 }

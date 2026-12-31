@@ -69,3 +69,26 @@ export function buildWorkLaneGeometry(fast: TrackGeometry, boxS: number, zoneHal
   });
   return { ...fast, points };
 }
+
+/** Długość zjazdu z pasa szybkiego do boksu i powrotu na pas szybki (m, skala pit lane). */
+export const BOX_RAMP_M = 12;
+/** Odcinek przy samym boksie z pełnym odsunięciem (m po obu stronach środka boksu). */
+export const BOX_HOLD_M = 1;
+
+/**
+ * Odsunięcie toru jazdy bolidu od pasa szybkiego (m) przy WŁASNYM boksie: poza boksem 0,
+ * więc bolid jedzie pasem szybkim, zjeżdża tylko do swojego stanowiska i od razu wraca.
+ */
+export function boxLaneOffsetAt(sPit: number, boxS: number): number {
+  const d = Math.abs(sPit - boxS) - BOX_HOLD_M;
+  return WORK_LANE_OFFSET_M * (1 - smoothstep(d / BOX_RAMP_M));
+}
+
+/** Linia jazdy jednego bolidu przez pit lane (pas szybki z zatoką przy jego boksie). Indeksy jak w pasie szybkim. */
+export function buildBoxLaneGeometry(fast: TrackGeometry, boxS: number): TrackGeometry {
+  const points: TrackPoint[] = fast.points.map((p) => {
+    const off = boxLaneOffsetAt(p.distance, boxS);
+    return { ...p, position: new Vector2(p.position.x + p.normal.x * off, p.position.y + p.normal.y * off) };
+  });
+  return { ...fast, points };
+}
