@@ -350,7 +350,8 @@ export class App {
     // Canvas
     this.trackRenderer.renderTrackOnly();
 
-    const cars: CarRenderData[] = sorted.map((car) => {
+    // Wycofany bolid (DNF) znika z toru; w tabeli i klasyfikacji zostaje.
+    const cars: CarRenderData[] = sorted.filter((car) => !car.retired).map((car) => {
       const driver = this.game.getDriver(car.driverId)!;
       const team   = this.game.getTeamByDriver(car.driverId)!;
       return {
@@ -376,7 +377,7 @@ export class App {
     const cssSy = e.clientY - rect.top;
 
     const state = this.game.state;
-    const cars: CarRenderData[] = Array.from(state.cars.values()).map((car) => {
+    const cars: CarRenderData[] = Array.from(state.cars.values()).filter((car) => !car.retired).map((car) => {
       const driver = this.game.getDriver(car.driverId)!;
       const team   = this.game.getTeamByDriver(car.driverId)!;
       return {
