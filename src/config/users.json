@@ -1,0 +1,49 @@
+{
+  "_uwaga": "PLACEHOLDER logowania. Lista zahardcodowana; do zastąpienia kontami na serwerze (faza 2B).",
+  "users": [
+    {
+      "login": "gracz1",
+      "password": "haslo1"
+    },
+    {
+      "login": "gracz2",
+      "password": "haslo2"
+    },
+    {
+      "login": "gracz3",
+      "password": "haslo3"
+    },
+    {
+      "login": "gracz4",
+      "password": "haslo4"
+    },
+    {
+      "login": "gracz5",
+      "password": "haslo5"
+    },
+    {
+      "login": "gracz6",
+      "password": "haslo6"
+    },
+    {
+      "login": "gracz7",
+      "password": "haslo7"
+    },
+    {
+      "login": "gracz8",
+      "password": "haslo8"
+    },
+    {
+      "login": "gracz9",
+      "password": "haslo9"
+    },
+    {
+      "login": "gracz10",
+      "password": "haslo10"
+    },
+    {
+      "login": "gracz11",
+      "password": "haslo11"
+    }
+  ]
+}

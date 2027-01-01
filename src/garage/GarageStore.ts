@@ -23,20 +23,14 @@ export interface StatField {
   scale?: number;
 }
 
-/** Edytowalne statystyki bolidu wraz z zakresami (zakresy chronią balans przed wartościami z kosmosu). */
+/**
+ * Uproszczona edycja bolidu: tylko trzy statystyki, zrozumiałe bez znajomości techniki.
+ * Pozostałe parametry zespołu nie są edytowalne w garażu.
+ */
 export const STAT_FIELDS: StatField[] = [
-  { key: 'mass', label: 'Masa', unit: 'kg', min: 600, max: 1000, step: 1 },
-  { key: 'power', label: 'Moc', unit: 'kW', min: 300_000, max: 800_000, step: 1000, scale: 0.001 },
-  { key: 'torque', label: 'Moment obrotowy', unit: 'N·m', min: 300, max: 700, step: 1 },
-  { key: 'dragCoefficient', label: 'Opór (Cd·A)', unit: 'm²', min: 0.4, max: 1.2, step: 0.01 },
-  { key: 'downforceCoefficient', label: 'Docisk (Cl·A)', unit: 'm²', min: 1, max: 4, step: 0.01 },
-  { key: 'rollingResistance', label: 'Opór toczenia', unit: '', min: 0.005, max: 0.03, step: 0.001 },
-  { key: 'brakeForceMax', label: 'Siła hamowania', unit: 'kN', min: 20_000, max: 60_000, step: 500, scale: 0.001 },
-  { key: 'brakeTorqueBias', label: 'Hamulce — przód', unit: '0–1', min: 0.4, max: 0.8, step: 0.01 },
-  { key: 'baseGrip', label: 'Przyczepność (μ)', unit: '', min: 0.9, max: 1.8, step: 0.01 },
-  { key: 'coolingEfficiency', label: 'Chłodzenie', unit: '', min: 0.5, max: 1.2, step: 0.01 },
-  { key: 'wheelbase', label: 'Rozstaw osi', unit: 'm', min: 3.2, max: 3.8, step: 0.01 },
-  { key: 'wheelRadius', label: 'Promień koła', unit: 'm', min: 0.3, max: 0.36, step: 0.001 },
+  { key: 'power', label: 'Moc silnika', unit: 'kW', min: 300_000, max: 800_000, step: 1000, scale: 0.001 },
+  { key: 'downforceCoefficient', label: 'Docisk (większy = lepsza przyczepność w zakrętach)', unit: '', min: 1, max: 4, step: 0.01 },
+  { key: 'brakeForceMax', label: 'Siła hamowania (większa = krótsze hamowanie)', unit: 'kN', min: 20_000, max: 60_000, step: 500, scale: 0.001 },
 ];
 
 const STORAGE_KEY = 'f1manager.garage.v1';
@@ -77,15 +71,15 @@ export class GarageStore {
     return out;
   }
 
-  /** Zapisuje edycję kierowcy; wartości są przycinane do zakresów `STAT_FIELDS`. */
+  /** Zapisuje edycję kierowcy (tylko pola z `STAT_FIELDS`), przycinane do zakresów. */
   save(driverId: string, spec: CarSpecification): void {
+    // Zapisujemy tylko edytowane pola; reszta pochodzi z bazowej budowy (zmiany balansu nadal działają).
     const clean: Partial<CarSpecification> = {};
     const record = clean as Record<string, unknown>;
     for (const f of STAT_FIELDS) {
       const raw = Number(spec[f.key]);
       record[f.key] = Number.isFinite(raw) ? Math.min(f.max, Math.max(f.min, raw)) : spec[f.key];
     }
-    clean.aeroConfig = spec.aeroConfig;
     this.overrides[driverId] = clean;
     this.write();
     this.rev++;

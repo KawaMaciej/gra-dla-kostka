@@ -89,6 +89,9 @@ export class GarageScreen {
     head.append(name, status);
 
     const grid = el('div', 'stat-grid');
+    const hint = el('p', 'car-hint');
+    hint.textContent = 'Zmień trzy wartości i zapisz. Zmiany wejdą w następnym wyścigu.';
+    grid.append(hint);
     const inputs = new Map<keyof CarSpecification, HTMLInputElement>();
     for (const f of STAT_FIELDS) {
       const row = el('label', 'stat-row');
@@ -106,24 +109,10 @@ export class GarageScreen {
       grid.append(row);
     }
 
-    const aeroRow = el('label', 'stat-row');
-    const aeroLabel = el('span', '');
-    aeroLabel.textContent = 'Konfiguracja aero';
-    const aero = document.createElement('select');
-    for (const opt of ['low', 'neutral', 'high'] as const) {
-      const o = document.createElement('option');
-      o.value = opt;
-      o.textContent = opt === 'low' ? 'mały docisk' : opt === 'high' ? 'duży docisk' : 'neutralna';
-      o.selected = spec.aeroConfig === opt;
-      aero.append(o);
-    }
-    aeroRow.append(aeroLabel, aero);
-    grid.append(aeroRow);
-
     const actions = el('div', 'car-actions');
     actions.append(
       makeButton('Zapisz', 'primary', () => {
-        const next: CarSpecification = { ...spec, aeroConfig: aero.value as CarSpecification['aeroConfig'] };
+        const next: CarSpecification = { ...spec };
         for (const f of STAT_FIELDS) {
           const input = inputs.get(f.key)!;
           const raw = parseFloat(input.value);

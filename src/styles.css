@@ -699,3 +699,12 @@ html, body {
   .garage-body { grid-template-columns: 1fr; }
   .garage-teams { flex-direction: row; flex-wrap: wrap; }
 }
+
+.login-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.login-form input {
+  font: inherit; padding: 10px 12px; border-radius: 8px;
+  background: var(--bg-1, #161a22); color: inherit; border: 1px solid #2a3040;
+}
+.login-error { color: #ff6b6b; min-height: 1em; margin: 0; font-size: 0.9rem; opacity: 1; }
+.hidden { display: none !important; }
+.car-hint { font-size: 0.85rem; opacity: 0.75; margin: 0 0 6px; grid-column: 1 / -1; }

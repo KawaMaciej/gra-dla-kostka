@@ -79,3 +79,18 @@ export const FUEL_CAPACITY_KG = 110;
 export const FUEL_PER_LAP_KG = 2.6;
 /** Rezerwa paliwa doliczana przy tankowaniu na ostatnie okrążenia (kg). */
 export const FUEL_RESERVE_KG = 2;
+// ── Faza 2 — PLACEHOLDERY (wartości do ustalenia przez autora) ───────────────
+// Wszystkie liczby poniżej są tymczasowe; ekonomia i sezon zostaną zrealizowane w fazie 2.
+
+/** Nagroda (w umownych jednostkach) za każdy punkt mistrzostw — placeholder. */
+export const PRIZE_PER_POINT = 1_000_000;
+/** Premia za najszybsze okrążenie wyścigu — placeholder. */
+export const FASTEST_LAP_BONUS = 500_000;
+/** Kwota startowa budżetu zespołu — placeholder. */
+export const START_BUDGET = 50_000_000;
+/** Koszt ulepszenia bolidu na poziom 1 — placeholder. */
+export const UPGRADE_BASE_COST = 5_000_000;
+/** Maksymalna liczba zmian bolidu w jednej rundzie — placeholder. */
+export const MAX_CHANGES_PER_ROUND = 3;
+/** Liczba graczy w sezonie (każdy steruje jednym zespołem) — placeholder. */
+export const SEASON_PLAYERS = 11;
