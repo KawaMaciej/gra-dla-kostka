@@ -328,10 +328,10 @@ export class PitStopController {
   }
 
   /** Rozpoczyna postój w boksie: czas zależy od wybranej naprawy. */
-  startStop(car: CarState): void {
+  startStop(car: CarState, serviceFactor = 1): void {
     car.pitRepair = this.repairFor(car);
     car.pitPhase = 'stopping';
-    car.pitStopTimer = car.pitRepair === 'long' ? PIT_STOP_LONG_S : PIT_STOP_S;
+    car.pitStopTimer = (car.pitRepair === 'long' ? PIT_STOP_LONG_S : PIT_STOP_S) * serviceFactor;
   }
 
   /**

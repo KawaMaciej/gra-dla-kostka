@@ -155,8 +155,12 @@ export interface RaceState {
   totalLaps: number;
   /** Czas symulacji (s) od startu wyścigu. */
   raceTime: number;
-  /** Warunki pogodowe (uproszczone). */
+  /** Warunki pogodowe (faza 2A: zmieniają się w trakcie wyścigu). */
   weather: 'DRY' | 'WET' | 'MIXED';
+  /** Wilgoć toru 0..1 (0 = suchy). */
+  trackWetness: number;
+  /** Czy samochód bezpieczeństwa prowadzi stawkę (faza 2A). */
+  safetyCar: boolean;
   /** Id toru. */
   trackId: string;
   /** Długość toru (m). */
@@ -230,6 +234,8 @@ export function makeRaceState(
     totalLaps,
     raceTime: 0,
     weather: 'DRY',
+    trackWetness: 0,
+    safetyCar: false,
     trackId,
     trackLength,
     cars: new Map(),

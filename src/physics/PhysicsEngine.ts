@@ -25,7 +25,7 @@ import {
   type VehicleState,
 } from './VehicleDynamics';
 import { gripCoefficient, updateTyreTemperature } from './TireModel';
-import { TYRE_COMPOUNDS } from './Tyres';
+import { TYRE_COMPOUNDS, weatherGripFactor } from './Tyres';
 import { PIT_BOX_DECEL, PIT_LANE_SPEED, buildPitProfile, type PitLaneLayout } from '../race/PitStops';
 import {
   BARRIER_MARGIN_M,
@@ -88,6 +88,7 @@ export interface StepOptions {
 }
 
 export class PhysicsEngine {
+  private trackWetness = 0;
   readonly frame: TrackFrame;
   private cars = new Map<string, CarPhysics>();
 
@@ -260,12 +261,22 @@ export class PhysicsEngine {
     car.lateralOffset = proj.d;
   }
 
+  /** Wilgoć toru (0..1) ustawiana przez Game z pogody (faza 2A). */
+  setTrackWetness(wetness: number): void {
+    this.trackWetness = Math.min(1, Math.max(0, wetness));
+  }
+
+  private weatherFactor(car: CarState, rt: CarPhysics): number {
+    return weatherGripFactor(car.tyreCompound, this.trackWetness, rt.factors.wetSkill ?? 0.5);
+  }
+
   /** Przelicza profil prędkości toru głównego (np. po zmianie masy lub stanu opon). */
   refreshProfile(car: CarState, extraCap?: Float64Array): void {
     const rt = this.requireRuntime(car.driverId);
     const params = this.paramsFor(car, rt);
     const spec = this.specFor(car, rt);
-    const grip = gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound);
+    const grip =
+      gripCoefficient(spec.baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) * this.weatherFactor(car, rt);
     rt.mainProfile = buildSpeedProfile(this.frame, spec, params.mass, grip, rt.factors);
     // ETAP 7-b: limit przed wjazdem do pit lane wchodzi do profilu (hamowanie wyprzedzające).
     if (extraCap) {
@@ -301,6 +312,7 @@ export class PhysicsEngine {
 
     const grip =
       gripCoefficient(this.specFor(car, rt).baseGrip, car.tireTemp, car.tireWear, car.tyreCompound) *
+      this.weatherFactor(car, rt) *
       (rt.offTrack ? OFF_TRACK_GRIP_FACTOR : 1);
 
     // ETAP 4: decyzja AI przesuwa linię jazdy kierowcy.

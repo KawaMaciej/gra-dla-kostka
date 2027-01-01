@@ -94,3 +94,41 @@ export const UPGRADE_BASE_COST = 5_000_000;
 export const MAX_CHANGES_PER_ROUND = 3;
 /** Liczba graczy w sezonie (każdy steruje jednym zespołem) — placeholder. */
 export const SEASON_PLAYERS = 11;
+
+// ── Faza 2A — pogoda, samochód bezpieczeństwa, wypadki ──────────────────────
+// Wartości to punkt startowy do strojenia (bez pomiarów na torze — patrz PLAN_FAZA_2.md).
+
+/** Szansa, że wyścig startuje w mieszanych warunkach (MIXED). */
+export const WEATHER_START_MIXED_CHANCE = 0.15;
+/** Szansa, że wyścig startuje w deszczu (WET). */
+export const WEATHER_START_WET_CHANCE = 0.08;
+/** Szansa na zmianę warunków przy każdym nowym okrążeniu lidera. */
+export const WEATHER_CHANGE_PER_LAP = 0.12;
+/** Tempo przybywania wilgoci toru w deszczu (1/s, pełne zmoczenie = 1). */
+export const TRACK_WET_RISE_PER_S = 0.02;
+/** Tempo przybywania wilgoci w warunkach mieszanych (1/s). */
+export const TRACK_WET_RISE_MIXED_PER_S = 0.005;
+/** Tempo wysychania toru bez deszczu (1/s). Tor wysycha wolniej niż zalewa się. */
+export const TRACK_DRY_PER_S = 0.003;
+/** Próg wilgoci, od którego przy pit stopie zakładane są opony przejściowe (INTER). */
+export const WET_TYRE_THRESHOLD = 0.35;
+/** Próg wilgoci, od którego przy pit stopie zakładane są opony deszczowe (WET). */
+export const FULL_WET_TYRE_THRESHOLD = 0.75;
+
+/** Prędkość prowadzona przez samochód bezpieczeństwa (m/s). Pit lane ma 22,2 m/s. */
+export const SC_SPEED_MS = 25;
+/** Minimalna liczba okrążeń prowadzonych za samochodem bezpieczeństwa. */
+export const SC_MIN_LAPS = 3;
+/** Szansa na wyjazd SC w deszczu przy każdym okrążeniu lidera. */
+export const SC_RAIN_CHANCE_PER_LAP = 0.25;
+/** Zbliżanie (m/s) od którego kontakt może wywołać SC. */
+export const SC_CONTACT_TRIGGER_MS = 20;
+/** Szansa, że mocny kontakt wywoła SC. */
+export const SC_CONTACT_CHANCE = 0.5;
+/** Mnożnik czasu postoju w boksie pod SC (mniejsza strata czasu). */
+export const SC_PIT_FACTOR = 0.6;
+
+/** Zbliżanie (m/s) od którego kontakt jest wypadkiem (może wycofać bolid). */
+export const ACCIDENT_MS = 20;
+/** Szansa na wycofanie (DNF) każdego z bolidów w wypadku. */
+export const ACCIDENT_DNF_CHANCE = 0.25;

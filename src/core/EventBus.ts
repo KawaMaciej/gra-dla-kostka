@@ -72,6 +72,8 @@ export interface GameEvents extends EventMap {
   /** Kierowca przekroczył punkt sektora. */
   /** Bolid zakończył postój w boksie (ETAP 5). */
   pitStopCompleted: { driverId: string; lap: number; compound: import('../physics/Tyres').TyreCompound };
+  weatherChanged: { condition: 'DRY' | 'MIXED' | 'WET'; wetness: number };
+  safetyCarChanged: { deployed: boolean; lap: number };
   sectorCompleted: { driverId: string; sector: number; sectorTime: number; personalBest: boolean; raceBest: boolean };
     /** Wybrany kierowca zmienił się. */
   driverSelected: { driverId: string | null };

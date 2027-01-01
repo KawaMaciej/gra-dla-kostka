@@ -27,6 +27,16 @@ import type { Track } from '../tracks/Track';
 import type { Driver } from '../drivers/Driver';
 import type { Team } from '../teams/Team';
 import { clamp, seededRandom } from '../utils/MathUtils';
+import { WeatherSystem } from '../race/WeatherSystem';
+import { SafetyCarController } from '../race/SafetyCar';
+import type { TyreCompound } from '../physics/Tyres';
+import {
+  ACCIDENT_DNF_CHANCE,
+  ACCIDENT_MS,
+  FULL_WET_TYRE_THRESHOLD,
+  SC_PIT_FACTOR,
+  WET_TYRE_THRESHOLD,
+} from '../config/settings';
 import type { TrackPoint } from '../tracks/TrackGeometry';
 import { TrackFrame } from '../physics/TrackFrame';
 import { PhysicsEngine } from '../physics/PhysicsEngine';
@@ -82,6 +92,13 @@ export class Game {
   private stuckTimers = new Map<string, number>();
   private raceSeed = 0;
   private raceForm = new Map<string, number>();
+  /** Pogoda i samochód bezpieczeństwa tego wyścigu (faza 2A). */
+  private weather: WeatherSystem | null = null;
+  private safety: SafetyCarController | null = null;
+  private incidentRng: () => number = () => 0.5;
+  /** Wilgoć i warunki, dla których ostatnio przeliczono profile prędkości. */
+  private profileWetness = -1;
+  private profileCondition = '';
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -183,6 +200,15 @@ export class Game {
     this.ai.setRaceSeed(this.raceSeed);
     const rng = seededRandom(this.raceSeed);
     this.raceForm = new Map([...this.driverMap.keys()].map((id) => [id, (rng() * 2 - 1) * RACE_FORM_SPREAD]));
+    // Pogoda, SC i wypadki losowane z osobnych strumieni tego samego ziarna (powtarzalne per start).
+    this.weather = new WeatherSystem(this.raceSeed);
+    this.safety = new SafetyCarController(this.raceSeed, this._state.totalLaps);
+    this.incidentRng = seededRandom((this.raceSeed ^ 0xacc1) >>> 0 || 1);
+    this._state.weather = this.weather.current;
+    this._state.trackWetness = this.weather.trackWetness;
+    this.profileWetness = -1;
+    this.profileCondition = '';
+    this.ai.setSafetyCar(false);
   }
 
   restart(): void {
@@ -295,6 +321,7 @@ export class Game {
     // pilnuje kolejka (queueCap); zderzenie między nimi tylko zamrażało kolejkę (zator przy wjeździe).
     const contacts = resolveCollisions(running.filter((c) => !c.inPit));
     const activeNow = new Set<string>();
+    this.stepWeather(dt);
     for (const c of contacts) {
       const key = c.aId < c.bId ? `${c.aId}|${c.bId}` : `${c.bId}|${c.aId}`;
       activeNow.add(key);
@@ -307,6 +334,7 @@ export class Game {
       // ETAP 5: mocne uderzenia uszkadzają bolid (stan techniczny).
       this.applyDamage(a, c.closingSpeed);
       this.applyDamage(b, c.closingSpeed);
+      if (c.closingSpeed >= ACCIDENT_MS) this.onAccident(a, b, c.closingSpeed);
     }
     this.activeContacts = activeNow;
 
@@ -360,6 +388,57 @@ export class Game {
     car.retired = true;
     this.stuckTimers.delete(car.driverId);
     this.bus.emit('carRetired', { driverId: car.driverId, reason });
+    // Bolid stojący na torze (wypadek/utknięcie) wyprowadza samochód bezpieczeństwa.
+    if (!car.inPit && this.safety?.onRetiredOnTrack(this._state.currentLap)) this.onSafetyCarChanged();
+  }
+
+  /** Pogoda i SC krok po kroku (faza 2A). Profile prędkości przeliczane tylko przy istotnej zmianie. */
+  private stepWeather(dt: number): void {
+    if (!this.weather || !this.safety) return;
+    const lap = this._state.currentLap;
+    const prev = this.weather.current;
+    this.weather.advance(dt, lap);
+    const wetness = this.weather.trackWetness;
+    const condition = this.weather.current;
+    this.physics.setTrackWetness(wetness);
+    this._state.weather = condition;
+    this._state.trackWetness = wetness;
+    if (condition !== prev) this.bus.emit('weatherChanged', { condition, wetness });
+
+    if (Math.abs(wetness - this.profileWetness) > 0.05 || condition !== this.profileCondition) {
+      this.profileWetness = wetness;
+      this.profileCondition = condition;
+      for (const car of this._state.cars.values()) {
+        if (car.retired || car.finishTime !== null || car.inPit) continue;
+        this.refreshProfile(car);
+      }
+    }
+
+    if (this.safety.update(lap, condition)) this.onSafetyCarChanged();
+  }
+
+  private onSafetyCarChanged(): void {
+    const deployed = this.safety?.deployed ?? false;
+    this._state.safetyCar = deployed;
+    this.ai.setSafetyCar(deployed);
+    this.bus.emit('safetyCarChanged', { deployed, lap: this._state.currentLap });
+  }
+
+  /** Mocny kontakt: może wywołać SC i z małą szansą wycofać oba bolidy (faza 2A). */
+  private onAccident(a: CarState, b: CarState, closingSpeed: number): void {
+    if (this.safety?.onContact(closingSpeed, this._state.currentLap)) this.onSafetyCarChanged();
+    for (const car of [a, b]) {
+      if (!car.retired && !car.inPit && this.incidentRng() < ACCIDENT_DNF_CHANCE) this.retire(car, 'damage');
+    }
+  }
+
+  /** Mieszanka po pit stopie zależy od wilgoci toru: przejściowe/deszczowe, gdy mokro. */
+  private compoundForWeather(planned: TyreCompound): TyreCompound {
+    const w = this._state.trackWetness;
+    if (w >= FULL_WET_TYRE_THRESHOLD) return 'WET';
+    if (w >= WET_TYRE_THRESHOLD) return 'INTER';
+    if (planned === 'INTER' || planned === 'WET') return 'MEDIUM';
+    return planned;
   }
 
   private tickCar(car: CarState, dt: number, simTime: number): void {
@@ -464,7 +543,8 @@ export class Game {
       car.pitReleased = false;
       this.pitReleaseAt.delete(car.driverId);
       car.pitLane = 'work';
-      pit.startStop(car);
+      car.nextCompound = this.compoundForWeather(car.nextCompound);
+      pit.startStop(car, this.safety?.deployed ? SC_PIT_FACTOR : 1);
       car.trackDistance = pit.mapToMain(sPit);
       return;
     }
@@ -635,6 +715,7 @@ function driverFactors(driver: Driver | undefined, form: number): ProfileDriverF
     corner: clamp(CORNER_MARGIN_BASE + CORNER_MARGIN_SKILL * cornering + form, 0, 1),
     braking: 0.9 + 0.1 * braking,
     pace: 1 + PACE_SPREAD * (pace - 50) / 50,
+    wetSkill: clamp(driver?.attributes.wetWeatherSkill ?? 0.5, 0, 1),
   };
 }
 

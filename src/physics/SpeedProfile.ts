@@ -23,6 +23,8 @@ export interface ProfileDriverFactors {
   braking: number;
   /** Mnożnik prędkości maksymalnej (pace), domyślnie 1. */
   pace?: number;
+  /** Umiejętność jazdy na mokrym 0..1 (faza 2A), domyślnie 0,5. */
+  wetSkill?: number;
 }
 
 /**

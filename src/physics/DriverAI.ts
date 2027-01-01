@@ -20,6 +20,7 @@ import type { Driver } from '../drivers/Driver';
 import { DEFAULT_ATTRIBUTES } from '../drivers/DriverAttributes';
 import type { TrackFrame } from './TrackFrame';
 import { clamp } from '../utils/MathUtils';
+import { SC_SPEED_MS } from '../config/settings';
 import {
   ALONGSIDE_M,
   ATTACK_SAFE_GAP_M,
@@ -90,6 +91,8 @@ export class DriverAI {
   private avoid = new Map<string, AvoidMemory>();
   /** Zdecydowane wyprzedzanie: driverId → trwający manewr (ETAP 13). */
   private commit = new Map<string, OvertakeCommit>();
+  /** Samochód bezpieczeństwa na torze: brak ataków i obrony, wszyscy jadą za SC (faza 2A). */
+  private safetyCar = false;
   /** Ostatnia decyzja per kierowca (do UI/statystyk). */
   private lastDecision = new Map<string, AIDecision>();
   private raceSeed = 1;
@@ -98,6 +101,12 @@ export class DriverAI {
 
   constructor(frame: TrackFrame) {
     this.frame = frame;
+  }
+
+  /** Włącza/wyłącza tryb samochodu bezpieczeństwa (faza 2A). Włączenie porzuca trwające ataki. */
+  setSafetyCar(on: boolean): void {
+    if (on) this.commit.clear();
+    this.safetyCar = on;
   }
 
   /** Ziarno bieżącego wyścigu — fazy falowania linii i blokad zależą od niego (losowe przy każdym starcie). */
@@ -196,7 +205,7 @@ export class DriverAI {
       // Im szybciej się zbliżamy, tym wcześniej szukamy pasa (okno do OVERTAKE_LOOKAHEAD_M).
       const closing = Math.max(0, car.speed - ahead.speed);
       const seekGap = Math.min(OVERTAKE_LOOKAHEAD_M, LANE_SEEK_GAP_M + closing * LANE_CLOSING_TIME_S);
-      if (!memActive && gap <= seekGap && attacker) {
+      if (!this.safetyCar && !memActive && gap <= seekGap && attacker) {
         // Wolnego pasa może brakować — wtedy bierzemy ten z największą luką, byle inny niż obecny.
         const lane = this.freeLane(car, cars, gap, limit) ?? this.roomierLane(car, cars, limit);
         if (lane !== null) {
@@ -209,7 +218,7 @@ export class DriverAI {
 
     // 3b. Obrona: atakujący z tyłu zmierza na nasz korytarz — zjeżdżamy na jego stronę.
     // Co DEFEND_COOLDOWN_S, tylko gdy obok nie ma nikogo na tym pasie.
-    if (decision.laneTarget === undefined && !memActive && car.lapsCompleted >= 0 && attrs.defending / 100 > 0.4) {
+    if (!this.safetyCar && decision.laneTarget === undefined && !memActive && car.lapsCompleted >= 0 && attrs.defending / 100 > 0.4) {
       const attackerBehind = this.attackerBehind(car, cars);
       const last = this.blockAt.get(car.driverId) ?? -Infinity;
       if (attackerBehind && simTime - last >= DEFEND_COOLDOWN_S) {
@@ -253,6 +262,9 @@ export class DriverAI {
     const maxPlus = Math.max(0, limit - car.lateralOffset);
     const maxMinus = Math.max(0, limit + car.lateralOffset);
     decision.laneAdjust = clamp(decision.laneAdjust, -maxMinus, maxPlus);
+
+    // Za samochodem bezpieczeństwa nikt nie jedzie szybciej niż SC.
+    if (this.safetyCar) decision.speedCap = Math.min(decision.speedCap, SC_SPEED_MS);
 
     this.lastDecision.set(car.driverId, decision);
     return decision;
