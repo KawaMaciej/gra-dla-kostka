@@ -1,0 +1,25 @@
+# /etc/systemd/system/f1game.service
+[Unit]
+Description=F1 Manager 2D (serwer gry)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=f1game
+Group=f1game
+WorkingDirectory=/opt/f1game
+EnvironmentFile=/etc/f1game.env
+ExecStart=/usr/bin/node --import tsx server/index.ts
+Restart=on-failure
+RestartSec=3
+
+# Utwardzenie: proces widzi tylko katalog danych i kod, nic więcej.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/f1game
+
+[Install]
+WantedBy=multi-user.target
