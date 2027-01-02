@@ -72,6 +72,7 @@ function main(): void {
     live.hide();
     show('garage');
     void fetchMe().then(applyGarageAccess);
+    void garage.load().then(() => garageScreen?.refresh());
   };
 
   const openLive = (): void => {
@@ -105,7 +106,7 @@ function main(): void {
     onLive: () => openLive(),
     onAdmin: () => openAdmin(),
     onLogin: (me) => {
-      void garage.load();
+      void garage.load().then(() => garageScreen?.refresh());
       applyGarageAccess(me);
     },
   });

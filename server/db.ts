@@ -4,7 +4,9 @@
  * Tabele:
  * - users          — konta graczy (login + hash hasła scrypt)
  * - sessions       — sesje; w bazie tylko SHA-256 tokena, nie sam token
- * - car_overrides  — edycje bolidów z garażu (wspólne dla serwera: bolid należy do zespołu)
+ * - car_levels      — poziomy 1–10 bolidów z garażu (tylko odchylenia od bazy zespołu)
+ * - team_finance    — saldo zespołu
+ * - finance_ledger  — dziennik wpływów i wydatków zespołu
  */
 
 import { DatabaseSync } from 'node:sqlite';
@@ -13,10 +15,18 @@ import { dirname } from 'node:path';
 
 export type Db = DatabaseSync;
 
-export interface CarOverride {
+export interface LevelsRow {
   power: number;
-  downforceCoefficient: number;
-  brakeForceMax: number;
+  downforce: number;
+  brakes: number;
+}
+
+export interface LedgerRow {
+  team_id: string;
+  kind: string;
+  amount_k: number;
+  description: string;
+  created_at: number;
 }
 
 export function openDb(file: string): Db {
@@ -56,11 +66,25 @@ export function openDb(file: string): Db {
       login TEXT PRIMARY KEY REFERENCES users(login) ON DELETE CASCADE,
       team_id TEXT NOT NULL UNIQUE
     );
-    CREATE TABLE IF NOT EXISTS car_overrides (
+    CREATE TABLE IF NOT EXISTS car_levels (
       driver_id TEXT PRIMARY KEY,
-      values_json TEXT NOT NULL,
+      power INTEGER NOT NULL,
+      downforce INTEGER NOT NULL,
+      brakes INTEGER NOT NULL,
       updated_by TEXT NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS team_finance (
+      team_id TEXT PRIMARY KEY,
+      balance_k INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS finance_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      amount_k INTEGER NOT NULL,
+      description TEXT NOT NULL,
+      created_at INTEGER NOT NULL
     );
   `);
   return db;
@@ -116,31 +140,95 @@ export function deleteSession(db: Db, tokenHash: string): void {
   db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
 }
 
-// ---------- garaż ----------
+// ---------- garaż: poziomy bolidów ----------
 
-export function listOverrides(db: Db): Record<string, CarOverride> {
-  const rows = db.prepare('SELECT driver_id, values_json FROM car_overrides').all() as {
+/** Zapisane (odchylone od bazy) poziomy kierowców. Kierowcy bez wpisu jadą na bazie zespołu. */
+export function listLevels(db: Db): Record<string, LevelsRow> {
+  const rows = db.prepare('SELECT driver_id, power, downforce, brakes FROM car_levels').all() as {
     driver_id: string;
-    values_json: string;
+    power: number;
+    downforce: number;
+    brakes: number;
   }[];
-  const out: Record<string, CarOverride> = {};
-  for (const r of rows) out[r.driver_id] = JSON.parse(r.values_json) as CarOverride;
+  const out: Record<string, LevelsRow> = {};
+  for (const r of rows) out[r.driver_id] = { power: Number(r.power), downforce: Number(r.downforce), brakes: Number(r.brakes) };
   return out;
 }
 
-export function upsertOverride(db: Db, driverId: string, value: CarOverride, login: string): void {
-  db.prepare(
-    `INSERT INTO car_overrides (driver_id, values_json, updated_by, updated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(driver_id) DO UPDATE SET
-       values_json = excluded.values_json,
-       updated_by = excluded.updated_by,
-       updated_at = excluded.updated_at`,
-  ).run(driverId, JSON.stringify(value), login, Date.now());
+export function getLevels(db: Db, driverId: string): LevelsRow | undefined {
+  const r = db.prepare('SELECT power, downforce, brakes FROM car_levels WHERE driver_id = ?').get(driverId) as
+    | { power: number; downforce: number; brakes: number }
+    | undefined;
+  return r ? { power: Number(r.power), downforce: Number(r.downforce), brakes: Number(r.brakes) } : undefined;
 }
 
-export function deleteOverride(db: Db, driverId: string): void {
-  db.prepare('DELETE FROM car_overrides WHERE driver_id = ?').run(driverId);
+export function upsertLevels(db: Db, driverId: string, value: LevelsRow, login: string): void {
+  db.prepare(
+    `INSERT INTO car_levels (driver_id, power, downforce, brakes, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(driver_id) DO UPDATE SET
+       power = excluded.power,
+       downforce = excluded.downforce,
+       brakes = excluded.brakes,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`,
+  ).run(driverId, value.power, value.downforce, value.brakes, login, Date.now());
+}
+
+export function deleteLevels(db: Db, driverId: string): void {
+  db.prepare('DELETE FROM car_levels WHERE driver_id = ?').run(driverId);
+}
+
+// ---------- finanse zespołów ----------
+
+export function getBalanceK(db: Db, teamId: string): number | undefined {
+  const r = db.prepare('SELECT balance_k FROM team_finance WHERE team_id = ?').get(teamId) as
+    | { balance_k: number }
+    | undefined;
+  return r ? Number(r.balance_k) : undefined;
+}
+
+/** Dodaje saldo zespołowi (tworzy wiersz, jeśli go nie ma, z podaną kwotą startową). */
+export function addBalanceK(db: Db, teamId: string, deltaK: number, startK: number): void {
+  db.prepare('INSERT OR IGNORE INTO team_finance (team_id, balance_k) VALUES (?, ?)').run(teamId, startK);
+  db.prepare('UPDATE team_finance SET balance_k = balance_k + ? WHERE team_id = ?').run(deltaK, teamId);
+}
+
+export function insertLedger(db: Db, teamId: string, kind: string, amountK: number, description: string): void {
+  db.prepare(
+    'INSERT INTO finance_ledger (team_id, kind, amount_k, description, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(teamId, kind, amountK, description, Date.now());
+}
+
+export function listLedger(db: Db, teamId: string, limit: number): LedgerRow[] {
+  return db
+    .prepare(
+      'SELECT team_id, kind, amount_k, description, created_at FROM finance_ledger WHERE team_id = ? ORDER BY id DESC LIMIT ?',
+    )
+    .all(teamId, limit) as unknown as LedgerRow[];
+}
+
+/** Suma kwot wg rodzaju dla zespołu (cała historia). */
+export function sumLedgerByKind(db: Db, teamId: string): Record<string, number> {
+  const rows = db
+    .prepare('SELECT kind, SUM(amount_k) AS total FROM finance_ledger WHERE team_id = ? GROUP BY kind')
+    .all(teamId) as { kind: string; total: number }[];
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.kind] = Number(r.total);
+  return out;
+}
+
+/** Wykonuje funkcję w transakcji; przy błędzie wycofuje wszystkie zmiany. */
+export function inTransaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // ---------- sezony ----------

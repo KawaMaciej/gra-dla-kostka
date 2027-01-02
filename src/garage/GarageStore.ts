@@ -1,25 +1,21 @@
 /**
- * Garaż — edycja statystyk bolidów (każdy kierowca ma własny bolid).
+ * Garaż — poziomy bolidów (1–10) i finanse zespołów.
  *
- * Domyślna specyfikacja = baza zespołu + indywidualna budowa (`carBuildFor`).
- * Edycje są na serwerze (wspólne dla wszystkich graczy): `load()` pobiera je po zalogowaniu,
- * `save`/`reset` aktualizują stan lokalnie od razu i wysyłają zmianę w tle.
- * Serwer jest źródłem prawdy — po błędzie zapisu stan jest pobierany ponownie.
+ * Bolid = baza zespołu (`Team.garageLevels`) + ewentualne zapisane poziomy gracza.
+ * Dane są na serwerze (wspólne dla wszystkich graczy): `load()` pobiera poziomy i finanse,
+ * `save()` wysyła zatwierdzone zmiany. Serwer jest źródłem prawdy — po każdej zmianie
+ * stan jest pobierany ponownie, więc saldo i poziomy zawsze zgadzają się z bazą.
  */
 
 import type { CarSpecification } from '../teams/CarSpecification';
 import { carBuildFor, sanitizeCarSpec } from '../teams/CarSpecification';
 import type { Team } from '../teams/Team';
 import type { Driver } from '../drivers/Driver';
-import { STAT_FIELDS } from './statFields';
-
-export type { StatField } from './statFields';
-export { STAT_FIELDS } from './statFields';
-
-type Overrides = Record<string, Partial<CarSpecification>>;
+import { levelsToSpec, type Levels, type TeamFinanceView } from './economy';
 
 export class GarageStore {
-  private overrides: Overrides = {};
+  private levels: Record<string, Levels> = {};
+  private finance: Record<string, TeamFinanceView> = {};
   private rev = 0;
   /** Ostatni błąd zapisu (komunikat dla gracza) albo null. */
   lastError: string | null = null;
@@ -29,13 +25,14 @@ export class GarageStore {
     return this.rev;
   }
 
-  /** Pobiera edycje z serwera. Zwraca false, gdy serwer niedostępny albo brak sesji. */
+  /** Pobiera poziomy i finanse z serwera. Zwraca false, gdy serwer niedostępny albo brak sesji. */
   async load(): Promise<boolean> {
     try {
       const res = await fetch('/api/garage', { credentials: 'same-origin' });
       if (!res.ok) return false;
-      const body = (await res.json()) as { overrides: Overrides };
-      this.overrides = body.overrides ?? {};
+      const body = (await res.json()) as { levels: Record<string, Levels>; finance: Record<string, TeamFinanceView> };
+      this.levels = body.levels ?? {};
+      this.finance = body.finance ?? {};
       this.rev++;
       return true;
     } catch {
@@ -43,15 +40,25 @@ export class GarageStore {
     }
   }
 
-  hasOverride(driverId: string): boolean {
-    return driverId in this.overrides;
+  /** Czy kierowca ma zapisane poziomy różne od bazy zespołu (powrót do bazy kasuje wpis). */
+  isModified(driverId: string): boolean {
+    return driverId in this.levels;
   }
 
-  /** Specyfikacja bolidu kierowcy: zapisana edycja albo domyślna budowa zespołu. */
+  /** Poziomy obowiązujące kierowcę: zapisane albo bazowe zespołu. */
+  levelsFor(team: Team, driverId: string): Levels {
+    return this.levels[driverId] ?? { ...team.garageLevels };
+  }
+
+  /** Finanse zespołu (saldo, sumy, ostatnie wpisy) albo undefined przed pierwszym wczytaniem. */
+  financeFor(teamId: string): TeamFinanceView | undefined {
+    return this.finance[teamId];
+  }
+
+  /** Specyfikacja bolidu kierowcy: baza zespołu z rozrzutem + poziomy garażu. */
   specFor(team: Team, driverId: string): CarSpecification {
     const base = carBuildFor(team.car, driverId);
-    const o = this.overrides[driverId];
-    return o ? sanitizeCarSpec({ ...base, ...o }) : base;
+    return sanitizeCarSpec({ ...base, ...levelsToSpec(this.levelsFor(team, driverId)) });
   }
 
   /** Mapa id kierowcy → specyfikacja bolidu (dla `Game`). */
@@ -65,49 +72,29 @@ export class GarageStore {
     return out;
   }
 
-  /** Zapisuje edycję kierowcy (tylko pola z `STAT_FIELDS`), przycinane do zakresów. */
-  save(driverId: string, spec: CarSpecification): Promise<boolean> {
-    // Zapisujemy tylko edytowane pola; reszta pochodzi z bazowej budowy (zmiany balansu nadal działają).
-    const clean: Partial<CarSpecification> = {};
-    const record = clean as Record<string, unknown>;
-    for (const f of STAT_FIELDS) {
-      const raw = Number(spec[f.key]);
-      record[f.key] = Number.isFinite(raw) ? Math.min(f.max, Math.max(f.min, raw)) : spec[f.key];
-    }
-    this.overrides[driverId] = clean;
-    this.rev++;
-    return this.send(driverId, 'PUT', clean);
-  }
-
-  /** Przywraca domyślną budowę kierowcy. */
-  reset(driverId: string): Promise<boolean> {
-    delete this.overrides[driverId];
-    this.rev++;
-    return this.send(driverId, 'DELETE');
-  }
-
   /**
-   * Wysyła zmianę. Zwraca true, gdy serwer ją przyjął. Po błędzie pobiera stan z serwera
-   * (odrzucona zmiana znika lokalnie) i zwraca false z komunikatem w `lastError`.
+   * Zatwierdza poziomy kierowcy. Zwraca true, gdy serwer przyjął zmianę (koszt pobrany z budżetu).
+   * Po błędzie (np. za mało środków) komunikat jest w `lastError`, a stan zostaje odświeżony.
    */
-  private async send(driverId: string, method: 'PUT' | 'DELETE', body?: Partial<CarSpecification>): Promise<boolean> {
+  async save(driverId: string, levels: Levels): Promise<boolean> {
     this.lastError = null;
     try {
       const res = await fetch(`/api/garage/${encodeURIComponent(driverId)}`, {
-        method,
+        method: 'PUT',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
+        body: JSON.stringify(levels),
       });
-      if (res.ok) return true;
-      const detail = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
-      this.lastError = detail ?? `Serwer odrzucił zmianę (kod ${res.status}).`;
+      if (!res.ok) {
+        const detail = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
+        this.lastError = detail ?? `Serwer odrzucił zmianę (kod ${res.status}).`;
+      }
     } catch {
       this.lastError = 'Brak połączenia z serwerem — zmiana nie została zapisana.';
     }
-    console.warn('[garaż]', this.lastError);
+    if (this.lastError) console.warn('[garaż]', this.lastError);
     await this.load();
-    return false;
+    return this.lastError === null;
   }
 }
 

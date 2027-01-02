@@ -733,3 +733,44 @@ html, body {
 .admin-row select { min-width: 220px; padding: 4px; }
 
 .leaderboard-row { cursor: pointer; }
+
+/* ── Ekonomia garażu: paski poziomów i finanse ─────────────────────── */
+.garage-budget { margin: 0 0 4px; font-weight: 600; }
+.lvl-row { display: flex; flex-direction: column; gap: 4px; }
+.lvl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.9rem; }
+.lvl-label { font-weight: 600; }
+.lvl-value { font-variant-numeric: tabular-nums; opacity: 0.9; }
+.lvl-bar { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.lvl-seg {
+  height: 26px; padding: 0; border-radius: 4px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.06);
+  color: inherit; font-size: 0.75rem; font-variant-numeric: tabular-nums;
+}
+.lvl-seg.on { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6); color: #fff; }
+.lvl-seg.up { background: rgba(74, 222, 128, 0.35); border-color: #4ade80; }
+.lvl-seg.down { background: rgba(255, 107, 107, 0.3); border-color: #ff6b6b; }
+.lvl-seg:hover { filter: brightness(1.15); }
+.lvl-hint { margin: 0; font-size: 0.75rem; opacity: 0.6; }
+.lvl-cost { margin: 4px 0 0; font-size: 0.85rem; }
+.lvl-cost.bad { color: #ff6b6b; }
+.car-actions .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.fin-panel { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; }
+.fin-panel h3 { margin: 0; }
+.fin-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.fin-box { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); }
+.fin-box-label { font-size: 0.75rem; opacity: 0.7; }
+.fin-box-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fin-list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.fin-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.85rem; }
+.fin-date { opacity: 0.6; white-space: nowrap; }
+.fin-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-empty { margin: 0; opacity: 0.7; font-size: 0.9rem; }
+.pos { color: #4ade80; }
+.neg { color: #ff6b6b; }
+.fin-box-value.pos, .fin-amount.pos { color: #4ade80; }
+.fin-box-value.neg, .fin-amount.neg { color: #ff6b6b; }
+@media (max-width: 600px) {
+  .lvl-seg { height: 22px; font-size: 0.65rem; }
+  .fin-row { grid-template-columns: 1fr auto; }
+  .fin-date { grid-column: 1 / -1; order: 3; }
+}

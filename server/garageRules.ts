@@ -3,8 +3,8 @@
  */
 
 import { DRIVERS } from '../src/data/drivers';
-import { STAT_FIELDS } from '../src/garage/statFields';
-import type { CarOverride } from './db';
+import { LEVEL_COUNT, STAT_FIELDS } from '../src/garage/statFields';
+import type { Levels } from '../src/garage/economy';
 
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -13,29 +13,25 @@ export function isKnownDriver(driverId: string): boolean {
 }
 
 /**
- * Oczekiwany kształt: dokładnie trzy pola z STAT_FIELDS, każde liczba skończona w zakresie.
- * Wartości w jednostkach SI (jak w CarSpecification).
+ * Oczekiwany kształt: dokładnie trzy pola z STAT_FIELDS, każde liczba całkowita 1–10 (poziom).
  */
-export function validateOverride(body: unknown): Validated<CarOverride> {
+export function validateLevels(body: unknown): Validated<Levels> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return { ok: false, error: 'Oczekiwano obiektu z trzema statystykami.' };
+    return { ok: false, error: 'Oczekiwano obiektu z trzema poziomami.' };
   }
   const record = body as Record<string, unknown>;
-  const allowed = new Set<string>(STAT_FIELDS.map((f) => f.key as string));
+  const allowed = new Set<string>(STAT_FIELDS.map((f) => f.key));
   for (const key of Object.keys(record)) {
     if (!allowed.has(key)) return { ok: false, error: `Niedozwolone pole: ${key}` };
   }
 
-  const out: Record<string, number> = {};
+  const out = {} as Levels;
   for (const f of STAT_FIELDS) {
-    const raw = record[f.key as string];
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-      return { ok: false, error: `Pole ${String(f.key)} musi być liczbą.` };
+    const raw = record[f.key];
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > LEVEL_COUNT) {
+      return { ok: false, error: `Poziom „${f.label}” musi być liczbą całkowitą 1–${LEVEL_COUNT}.` };
     }
-    if (raw < f.min || raw > f.max) {
-      return { ok: false, error: `Pole ${String(f.key)} poza zakresem ${f.min}–${f.max}.` };
-    }
-    out[f.key as string] = raw;
+    out[f.key] = raw;
   }
-  return { ok: true, value: out as unknown as CarOverride };
+  return { ok: true, value: out };
 }

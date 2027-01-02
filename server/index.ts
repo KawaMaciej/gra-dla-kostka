@@ -18,24 +18,30 @@ import { extname, join, resolve, sep } from 'node:path';
 import usersConfig from '../src/config/users.json';
 import {
   countUsers,
-  deleteOverride,
   deleteSession,
   findSession,
   getPasswordHash,
   insertSession,
   insertUser,
-  listOverrides,
   openDb,
-  upsertOverride,
   type Db,
 } from './db';
 import { DUMMY_HASH_PROMISE, hashPassword, hashToken, newSessionToken, verifyPassword } from './auth';
-import { isKnownDriver, validateOverride } from './garageRules';
+import { isKnownDriver, validateLevels } from './garageRules';
+import {
+  FinanceError,
+  changeLevels,
+  ensureFinance,
+  financeView,
+  raceOverrides,
+  recordRound,
+  resetLevels,
+  storedLevelsView,
+} from './finance';
 import { RaceHub } from './raceHub';
 import {
   createSeason,
   getAssignment,
-  insertRound,
   latestSeason,
   listRounds,
   listUsers,
@@ -60,6 +66,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 8 * 1024;
 
 const db: Db = openDb(join(DATA_DIR, 'game.db'));
+ensureFinance(db);
 
 // ---------- limity prób (w pamięci, okno czasowe) ----------
 
@@ -93,7 +100,7 @@ const ADMIN_LOGIN = process.env.ADMIN_LOGIN ?? 'gracz1';
 /** Jeden hub = jeden wyścig naraz; worker działa w osobnym wątku. */
 const TRACK_IDS = loadTrackSources().map((t) => t.id);
 const hub = new RaceHub(join(import.meta.dirname, 'raceWorker.ts'), ['--import', 'tsx'], (ctx, result) => {
-  insertRound(db, ctx.seasonId, ctx.round, ctx.trackId, result.order, result.dnf);
+  recordRound(db, ctx, result);
   const season = latestSeason(db);
   if (season && season.id === ctx.seasonId && ctx.round >= season.calendar.length) {
     setSeasonStatus(db, ctx.seasonId, 'finished');
@@ -212,6 +219,16 @@ function handleLogout(req: IncomingMessage, res: ServerResponse): void {
   sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
 }
 
+/** Błędy ekonomii (np. za mało środków) wracają jako 400 z czytelnym komunikatem. */
+function runFinance<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof FinanceError) throw new HttpError(400, err.message);
+    throw err;
+  }
+}
+
 /** Gracz edytuje tylko bolidy swojego zespołu; admin — wszystkie. */
 function assertCanEdit(login: string, driverId: string): void {
   if (login === ADMIN_LOGIN) return;
@@ -238,7 +255,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promi
 
   if (path === '/api/garage' && method === 'GET') {
     requireLogin(req);
-    return sendJson(res, 200, { overrides: listOverrides(db) });
+    return sendJson(res, 200, { levels: storedLevelsView(db), finance: financeView(db) });
   }
 
   const m = DRIVER_ID_RE.exec(path);
@@ -251,16 +268,16 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promi
     if (method === 'PUT') {
       requireJsonContent(req);
       if (!garageWrites.take(login)) throw new HttpError(429, 'Zbyt wiele zmian. Poczekaj chwilę.');
-      const checked = validateOverride(await readJsonBody(req));
+      const checked = validateLevels(await readJsonBody(req));
       if (!checked.ok) throw new HttpError(400, checked.error);
-      upsertOverride(db, driverId, checked.value, login);
-      return sendJson(res, 200, { driverId, values: checked.value });
+      const result = runFinance(() => changeLevels(db, login, driverId, checked.value));
+      return sendJson(res, 200, { driverId, ...result });
     }
 
     if (method === 'DELETE') {
       if (!garageWrites.take(login)) throw new HttpError(429, 'Zbyt wiele zmian. Poczekaj chwilę.');
-      deleteOverride(db, driverId);
-      return sendJson(res, 200, { driverId, reset: true });
+      const result = runFinance(() => resetLevels(db, login, driverId));
+      return sendJson(res, 200, { driverId, reset: true, ...result });
     }
   }
 
@@ -289,7 +306,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promi
     if (!trackId || !known.includes(trackId)) throw new HttpError(400, 'Nieznany tor.');
     if (hub.status === 'running') throw new HttpError(409, 'Wyścig już trwa.');
     const seed = randomBytes(4).readUInt32LE(0) || 1;
-    const raceId = hub.start({ by: login, trackId, seed, speed: 1, overrides: listOverrides(db), season: null });
+    const raceId = hub.start({ by: login, trackId, seed, speed: 1, overrides: raceOverrides(db), season: null });
     return sendJson(res, 202, { raceId });
   }
 
@@ -329,7 +346,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promi
       trackId,
       seed,
       speed: 1,
-      overrides: listOverrides(db),
+      overrides: raceOverrides(db),
       season: { seasonId: season.id, round: done + 1 },
     });
     return sendJson(res, 202, { raceId, round: done + 1 });

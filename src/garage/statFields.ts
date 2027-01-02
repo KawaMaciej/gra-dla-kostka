@@ -1,30 +1,64 @@
 /**
- * Trzy statystyki edytowalne w garażu — wspólne dla klienta i serwera.
+ * Trzy statystyki bolidu sterowane poziomami 1–10 — wspólne dla klienta i serwera.
  *
- * Plik nie może importować niczego z przeglądarki (localStorage), bo serwer też go używa
- * do walidacji zapisów.
+ * Poziom 1 odpowiada `min`, poziom 10 — `max`, wartości pośrednie są liniowe (patrz `levelValue`
+ * w `economy.ts`). Zakresy są dobrane wokół obecnych wartości bolidów, więc poziomy 3–8 dają
+ * realne, ale nie absurdalne różnice.
+ *
+ * Plik nie może importować niczego z przeglądarki (localStorage), bo serwer też go używa.
  */
 
-import type { CarSpecification } from '../teams/CarSpecification';
+export type LevelKey = 'power' | 'downforceCoefficient' | 'brakeForceMax';
 
 export interface StatField {
-  key: keyof CarSpecification;
+  key: LevelKey;
   label: string;
+  /** Jednostka wyświetlana (po przeskalowaniu). */
   unit: string;
-  /** Zakresy i krok w jednostkach zapisu (SI). */
+  /** Wartość SI dla poziomu 1. */
   min: number;
+  /** Wartość SI dla poziomu 10. */
   max: number;
-  step: number;
-  /** Mnożnik do wyświetlania (np. 0,001: W → kW). Wpisana wartość dzielona przez niego. */
-  scale?: number;
+  /** Mnożnik do wyświetlania (np. 0,001: W → kW). */
+  scale: number;
+  /** Miejsca po przecinku przy wyświetlaniu wartości. */
+  decimals: number;
+  /** Krótki opis, po co ta statystyka. */
+  hint: string;
 }
 
-/**
- * Uproszczona edycja bolidu: tylko trzy statystyki, zrozumiałe bez znajomości techniki.
- * Pozostałe parametry zespołu nie są edytowalne w garażu.
- */
+/** Liczba poziomów na pasku. */
+export const LEVEL_COUNT = 10;
+
 export const STAT_FIELDS: StatField[] = [
-  { key: 'power', label: 'Moc silnika', unit: 'kW', min: 300_000, max: 800_000, step: 1000, scale: 0.001 },
-  { key: 'downforceCoefficient', label: 'Docisk (większy = lepsza przyczepność w zakrętach)', unit: '', min: 1, max: 4, step: 0.01 },
-  { key: 'brakeForceMax', label: 'Siła hamowania (większa = krótsze hamowanie)', unit: 'kN', min: 20_000, max: 60_000, step: 500, scale: 0.001 },
+  {
+    key: 'power',
+    label: 'Moc silnika',
+    unit: 'kW',
+    min: 500_000,
+    max: 600_000,
+    scale: 0.001,
+    decimals: 0,
+    hint: 'Prędkość na prostych',
+  },
+  {
+    key: 'downforceCoefficient',
+    label: 'Docisk',
+    unit: '',
+    min: 2.3,
+    max: 3.2,
+    scale: 1,
+    decimals: 2,
+    hint: 'Przyczepność w zakrętach',
+  },
+  {
+    key: 'brakeForceMax',
+    label: 'Hamulce',
+    unit: 'kN',
+    min: 30_000,
+    max: 46_000,
+    scale: 0.001,
+    decimals: 0,
+    hint: 'Krótsze hamowanie',
+  },
 ];

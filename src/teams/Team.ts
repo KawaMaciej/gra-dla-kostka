@@ -1,4 +1,5 @@
 import type { CarSpecification } from './CarSpecification';
+import type { Levels } from '../garage/economy';
 
 /**
  * Zespół — encja statyczna.
@@ -15,6 +16,8 @@ export interface Team {
   accentColor: string;
   /** Identyfikatory kierowców przypisanych do zespołu (2 na zespół). */
   driverIds: [string, string];
+  /** Bazowe poziomy garażu (1–10) przed ulepszeniami. */
+  garageLevels: Levels;
   /** Specyf. bolidu — dziedziczona z `DEFAULT_CAR_SPEC` jeśli brak. */
   car: CarSpecification;
   /** Kraj / siedziba — prezentacja. */

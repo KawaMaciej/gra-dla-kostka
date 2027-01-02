@@ -2,6 +2,7 @@
 import type { Team } from '../teams/Team';
 import type { CarSpecification } from '../teams/CarSpecification';
 import { DEFAULT_CAR_SPEC } from '../teams/CarSpecification';
+import type { Levels } from '../garage/economy';
 
 /**
  * Oficjalne zespoły Formuły 1 — sezon 2026.
@@ -21,6 +22,8 @@ interface TeamSeed {
   country: string;
   constructor: string;
   driverIds: [string, string];
+  /** Bazowe poziomy garażu (1–10) — słabsze i mocniejsze bolidy. */
+  garageLevels: Levels;
   car: Partial<CarSpecification>;
 }
 
@@ -36,6 +39,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'GB',
     constructor: 'MCL',
     driverIds: ['drv-mcl-01', 'drv-mcl-02'],
+    garageLevels: { power: 8, downforceCoefficient: 8, brakeForceMax: 7 },
     car: {
       mass: 768,
       power: 560_000,
@@ -55,6 +59,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'DE',
     constructor: 'MER',
     driverIds: ['drv-mer-01', 'drv-mer-02'],
+    garageLevels: { power: 8, downforceCoefficient: 7, brakeForceMax: 8 },
     car: {
       mass: 770,
       power: 558_000,
@@ -74,6 +79,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'AT',
     constructor: 'RBR',
     driverIds: ['drv-red-01', 'drv-red-02'],
+    garageLevels: { power: 7, downforceCoefficient: 8, brakeForceMax: 8 },
     car: {
       mass: 769,
       power: 557_000,
@@ -93,6 +99,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'IT',
     constructor: 'FER',
     driverIds: ['drv-fer-01', 'drv-fer-02'],
+    garageLevels: { power: 8, downforceCoefficient: 7, brakeForceMax: 7 },
     car: {
       mass: 770,
       power: 558_000,
@@ -112,6 +119,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'GB',
     constructor: 'WIL',
     driverIds: ['drv-wil-01', 'drv-wil-02'],
+    garageLevels: { power: 6, downforceCoefficient: 6, brakeForceMax: 6 },
     car: {
       mass: 772,
       power: 552_000,
@@ -131,6 +139,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'IT',
     constructor: 'RBC',
     driverIds: ['drv-rb-01', 'drv-rb-02'],
+    garageLevels: { power: 6, downforceCoefficient: 5, brakeForceMax: 6 },
     car: {
       mass: 773,
       power: 550_000,
@@ -150,6 +159,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'GB',
     constructor: 'AMR',
     driverIds: ['drv-ast-01', 'drv-ast-02'],
+    garageLevels: { power: 5, downforceCoefficient: 6, brakeForceMax: 6 },
     car: {
       mass: 774,
       power: 548_000,
@@ -169,6 +179,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'USA',
     constructor: 'HAA',
     driverIds: ['drv-haa-01', 'drv-haa-02'],
+    garageLevels: { power: 5, downforceCoefficient: 5, brakeForceMax: 5 },
     car: {
       mass: 775,
       power: 547_000,
@@ -188,6 +199,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'DE',
     constructor: 'AUD',
     driverIds: ['drv-aud-01', 'drv-aud-02'],
+    garageLevels: { power: 5, downforceCoefficient: 5, brakeForceMax: 4 },
     car: {
       mass: 772,
       power: 551_000,
@@ -207,6 +219,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'FR',
     constructor: 'ALP',
     driverIds: ['drv-alp-01', 'drv-alp-02'],
+    garageLevels: { power: 4, downforceCoefficient: 5, brakeForceMax: 5 },
     car: {
       mass: 774,
       power: 546_000,
@@ -226,6 +239,7 @@ const TEAM_SEEDS: TeamSeed[] = [
     country: 'USA',
     constructor: 'CAD',
     driverIds: ['drv-cad-01', 'drv-cad-02'],
+    garageLevels: { power: 3, downforceCoefficient: 4, brakeForceMax: 4 },
     car: {
       mass: 778,
       power: 542_000,
@@ -247,6 +261,7 @@ export const TEAMS: Team[] = TEAM_SEEDS.map((seed) => ({
   country: seed.country,
   constructor: seed.constructor,
   driverIds: seed.driverIds,
+  garageLevels: seed.garageLevels,
   car: {
     ...DEFAULT_CAR_SPEC,
     ...seed.car,
