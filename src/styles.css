@@ -708,3 +708,28 @@ html, body {
 .login-error { color: #ff6b6b; min-height: 1em; margin: 0; font-size: 0.9rem; opacity: 1; }
 .hidden { display: none !important; }
 .car-hint { font-size: 0.85rem; opacity: 0.75; margin: 0 0 6px; grid-column: 1 / -1; }
+
+/* ---------- wyścig na żywo (dodatki do układu gry lokalnej) ---------- */
+.live-conn { font-size: 0.85rem; opacity: 0.7; }
+.live-admin { display: flex; gap: 8px; align-items: center; }
+.live-admin.hidden { display: none; }
+.live-error { color: #ff6b6b; font-size: 0.85rem; }
+.live-result-overlay {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
+  background: rgba(10, 14, 26, 0.92); border: 1px solid #2a3040; border-radius: 8px;
+  padding: 10px 14px; white-space: pre-line; font-size: 0.9rem; pointer-events: none;
+}
+.live-result-overlay.hidden { display: none; }
+
+.garage-notice.garage-error { color: #ff6b6b; }
+
+.live-admin .btn.active { box-shadow: inset 0 0 0 2px #ffffff; }
+
+/* ---------- administracja ---------- */
+.admin-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.admin-table { display: flex; flex-direction: column; gap: 6px; }
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #1d2230; }
+.admin-login { font-weight: 600; }
+.admin-row select { min-width: 220px; padding: 4px; }
+
+.leaderboard-row { cursor: pointer; }

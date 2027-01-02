@@ -10,12 +10,20 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test scripts/game.test.ts scripts/physics.test.ts scripts/race.test.ts scripts/ai.test.ts scripts/pit-tyres.test.ts scripts/tracks.test.ts scripts/pit-lanes.test.ts scripts/season.test.ts scripts/f1-tracks.test.ts",
     "test:e2e": "tsx scripts/e2e-test.ts",
-    "perf": "tsx scripts/perf.ts"
+    "perf": "tsx scripts/perf.ts",
+    "server": "tsx server/index.ts",
+    "typecheck:server": "tsc -p server/tsconfig.json"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.7.3",
     "vite": "^6.0.7"
+  },
+  "dependencies": {
+    "linkedom": "0.18.15",
+    "ws": "8.18.3"
   }
 }

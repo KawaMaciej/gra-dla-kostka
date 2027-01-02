@@ -1,6 +1,7 @@
 /**
  * Garaż: wybór zespołu, dla każdego kierowcy edycja statystyk jego bolidu.
- * Zapis trafia do `garage` (localStorage) i obowiązuje od następnego wyścigu.
+ * Zapis trafia na serwer (`garage`) i obowiązuje od następnego wyścigu.
+ * Błąd zapisu pokazywany jest graczowi pod kartami.
  */
 
 import type { Team } from '../teams/Team';
@@ -16,7 +17,10 @@ export interface GarageCallbacks {
 
 export class GarageScreen {
   private selectedTeamId: string;
+  /** Zespoły widoczne dla zalogowanego gracza (admin widzi wszystkie). */
+  private allowedTeams: Team[];
   private notice = '';
+  private noticeIsError = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -24,6 +28,7 @@ export class GarageScreen {
     private readonly drivers: Driver[],
     private readonly cb: GarageCallbacks,
   ) {
+    this.allowedTeams = teams;
     this.selectedTeamId = teams[0]?.id ?? '';
     root.classList.add('garage-screen');
     this.render();
@@ -45,7 +50,7 @@ export class GarageScreen {
 
   private teamList(): HTMLElement {
     const list = el('div', 'garage-teams');
-    for (const team of this.teams) {
+    for (const team of this.allowedTeams) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'team-tab' + (team.id === this.selectedTeamId ? ' active' : '');
@@ -54,6 +59,7 @@ export class GarageScreen {
       b.addEventListener('click', () => {
         this.selectedTeamId = team.id;
         this.notice = '';
+        this.noticeIsError = false;
         this.render();
       });
       list.append(b);
@@ -63,18 +69,39 @@ export class GarageScreen {
 
   private carCards(): HTMLElement {
     const wrap = el('div', 'garage-cars');
-    const team = this.teams.find((t) => t.id === this.selectedTeamId);
+    if (this.allowedTeams.length === 0) {
+      const n = el('p', 'garage-notice');
+      n.textContent = 'Nie masz przypisanego zespołu — poproś administratora o przydział.';
+      wrap.append(n);
+      return wrap;
+    }
+    const team = this.allowedTeams.find((t) => t.id === this.selectedTeamId);
     if (!team) return wrap;
     for (const driverId of team.driverIds) {
       const driver = this.drivers.find((d) => d.id === driverId);
       if (driver) wrap.append(this.carCard(team, driver));
     }
     if (this.notice) {
-      const n = el('p', 'garage-notice');
+      const n = el('p', this.noticeIsError ? 'garage-notice garage-error' : 'garage-notice');
       n.textContent = this.notice;
       wrap.append(n);
     }
     return wrap;
+  }
+
+  /** Ustawia dostęp po zalogowaniu: gracz widzi tylko swój zespół, admin wszystkie. */
+  setAccess(teamId: string | null, admin: boolean): void {
+    this.allowedTeams = admin ? this.teams : this.teams.filter((t) => t.id === teamId);
+    this.selectedTeamId = this.allowedTeams[0]?.id ?? '';
+    this.notice = '';
+    this.noticeIsError = false;
+    this.render();
+  }
+
+  private setNotice(text: string, isError: boolean): void {
+    this.notice = text;
+    this.noticeIsError = isError;
+    this.render();
   }
 
   private carCard(team: Team, driver: Driver): HTMLElement {
@@ -111,21 +138,25 @@ export class GarageScreen {
 
     const actions = el('div', 'car-actions');
     actions.append(
-      makeButton('Zapisz', 'primary', () => {
+      makeButton('Zapisz', 'primary', async () => {
         const next: CarSpecification = { ...spec };
         for (const f of STAT_FIELDS) {
           const input = inputs.get(f.key)!;
           const raw = parseFloat(input.value);
           if (Number.isFinite(raw)) (next as unknown as Record<string, number>)[f.key] = raw / (f.scale ?? 1);
         }
-        garage.save(driver.id, next);
-        this.notice = `Zapisano: ${driver.abbrev}. Zmiany wejdą w następnym wyścigu.`;
-        this.render();
+        const ok = await garage.save(driver.id, next);
+        this.setNotice(
+          ok ? `Zapisano: ${driver.abbrev}. Zmiany wejdą w następnym wyścigu.` : garage.lastError ?? 'Nie udało się zapisać.',
+          !ok,
+        );
       }),
-      makeButton('Przywróć domyślne', 'secondary', () => {
-        garage.reset(driver.id);
-        this.notice = `Przywrócono domyślne: ${driver.abbrev}.`;
-        this.render();
+      makeButton('Przywróć domyślne', 'secondary', async () => {
+        const ok = await garage.reset(driver.id);
+        this.setNotice(
+          ok ? `Przywrócono domyślne: ${driver.abbrev}.` : garage.lastError ?? 'Nie udało się przywrócić domyślnych.',
+          !ok,
+        );
       }),
     );
 

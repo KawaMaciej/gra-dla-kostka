@@ -4,12 +4,8 @@
  * Vite importuje `?raw` jako string.
  */
 
-export interface TrackSvgSource {
-  id: string;
-  name: string;
-  country: string;
-  svg: string;
-}
+export type { TrackSvgSource } from './TrackBuild';
+import type { TrackSvgSource } from './TrackBuild';
 
 import circuit01 from './svg/circuit-01.svg?raw';
 import circuit02 from './svg/circuit-02.svg?raw';

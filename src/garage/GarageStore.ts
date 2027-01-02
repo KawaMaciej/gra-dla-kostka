@@ -2,51 +2,45 @@
  * Garaż — edycja statystyk bolidów (każdy kierowca ma własny bolid).
  *
  * Domyślna specyfikacja = baza zespołu + indywidualna budowa (`carBuildFor`).
- * Zmiany zapisują się w `localStorage` tej przeglądarki i obowiązują od następnego wyścigu.
- * Brak dostępu do `localStorage` (np. prywatne okno) nie blokuje gry — zmiany żyją wtedy w pamięci.
+ * Edycje są na serwerze (wspólne dla wszystkich graczy): `load()` pobiera je po zalogowaniu,
+ * `save`/`reset` aktualizują stan lokalnie od razu i wysyłają zmianę w tle.
+ * Serwer jest źródłem prawdy — po błędzie zapisu stan jest pobierany ponownie.
  */
 
 import type { CarSpecification } from '../teams/CarSpecification';
 import { carBuildFor, sanitizeCarSpec } from '../teams/CarSpecification';
 import type { Team } from '../teams/Team';
 import type { Driver } from '../drivers/Driver';
+import { STAT_FIELDS } from './statFields';
 
-export interface StatField {
-  key: keyof CarSpecification;
-  label: string;
-  unit: string;
-  /** Zakresy i krok w jednostkach zapisu (SI). */
-  min: number;
-  max: number;
-  step: number;
-  /** Mnożnik do wyświetlania (np. 0,001: W → kW). Wpisana wartość dzielona przez niego. */
-  scale?: number;
-}
+export type { StatField } from './statFields';
+export { STAT_FIELDS } from './statFields';
 
-/**
- * Uproszczona edycja bolidu: tylko trzy statystyki, zrozumiałe bez znajomości techniki.
- * Pozostałe parametry zespołu nie są edytowalne w garażu.
- */
-export const STAT_FIELDS: StatField[] = [
-  { key: 'power', label: 'Moc silnika', unit: 'kW', min: 300_000, max: 800_000, step: 1000, scale: 0.001 },
-  { key: 'downforceCoefficient', label: 'Docisk (większy = lepsza przyczepność w zakrętach)', unit: '', min: 1, max: 4, step: 0.01 },
-  { key: 'brakeForceMax', label: 'Siła hamowania (większa = krótsze hamowanie)', unit: 'kN', min: 20_000, max: 60_000, step: 500, scale: 0.001 },
-];
-
-const STORAGE_KEY = 'f1manager.garage.v1';
 type Overrides = Record<string, Partial<CarSpecification>>;
 
 export class GarageStore {
-  private overrides: Overrides;
+  private overrides: Overrides = {};
   private rev = 0;
-
-  constructor() {
-    this.overrides = this.read();
-  }
+  /** Ostatni błąd zapisu (komunikat dla gracza) albo null. */
+  lastError: string | null = null;
 
   /** Rośnie przy każdej zmianie — wyścig sprawdza, czy ma przebudować bolidy. */
   get revision(): number {
     return this.rev;
+  }
+
+  /** Pobiera edycje z serwera. Zwraca false, gdy serwer niedostępny albo brak sesji. */
+  async load(): Promise<boolean> {
+    try {
+      const res = await fetch('/api/garage', { credentials: 'same-origin' });
+      if (!res.ok) return false;
+      const body = (await res.json()) as { overrides: Overrides };
+      this.overrides = body.overrides ?? {};
+      this.rev++;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   hasOverride(driverId: string): boolean {
@@ -72,7 +66,7 @@ export class GarageStore {
   }
 
   /** Zapisuje edycję kierowcy (tylko pola z `STAT_FIELDS`), przycinane do zakresów. */
-  save(driverId: string, spec: CarSpecification): void {
+  save(driverId: string, spec: CarSpecification): Promise<boolean> {
     // Zapisujemy tylko edytowane pola; reszta pochodzi z bazowej budowy (zmiany balansu nadal działają).
     const clean: Partial<CarSpecification> = {};
     const record = clean as Record<string, unknown>;
@@ -81,32 +75,39 @@ export class GarageStore {
       record[f.key] = Number.isFinite(raw) ? Math.min(f.max, Math.max(f.min, raw)) : spec[f.key];
     }
     this.overrides[driverId] = clean;
-    this.write();
     this.rev++;
+    return this.send(driverId, 'PUT', clean);
   }
 
   /** Przywraca domyślną budowę kierowcy. */
-  reset(driverId: string): void {
+  reset(driverId: string): Promise<boolean> {
     delete this.overrides[driverId];
-    this.write();
     this.rev++;
+    return this.send(driverId, 'DELETE');
   }
 
-  private read(): Overrides {
+  /**
+   * Wysyła zmianę. Zwraca true, gdy serwer ją przyjął. Po błędzie pobiera stan z serwera
+   * (odrzucona zmiana znika lokalnie) i zwraca false z komunikatem w `lastError`.
+   */
+  private async send(driverId: string, method: 'PUT' | 'DELETE', body?: Partial<CarSpecification>): Promise<boolean> {
+    this.lastError = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Overrides) : {};
+      const res = await fetch(`/api/garage/${encodeURIComponent(driverId)}`, {
+        method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.ok) return true;
+      const detail = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
+      this.lastError = detail ?? `Serwer odrzucił zmianę (kod ${res.status}).`;
     } catch {
-      return {};
+      this.lastError = 'Brak połączenia z serwerem — zmiana nie została zapisana.';
     }
-  }
-
-  private write(): void {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.overrides));
-    } catch {
-      // Brak localStorage — zmiany zostają w pamięci do odświeżenia strony.
-    }
+    console.warn('[garaż]', this.lastError);
+    await this.load();
+    return false;
   }
 }
 

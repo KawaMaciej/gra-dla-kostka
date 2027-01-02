@@ -48,6 +48,21 @@ export class SafetyCarController {
     return this.deploy(leaderLap);
   }
 
+  /** Ręczny wjazd SC (admin). Działa też na ostatnich okrążeniach. Zwraca true, gdy stan się zmienił. */
+  forceDeploy(leaderLap: number): boolean {
+    if (this.active) return false;
+    this.active = true;
+    this.deployedAtLap = leaderLap;
+    return true;
+  }
+
+  /** Ręczny zjazd SC (admin). Zwraca true, gdy stan się zmienił. */
+  forceEnd(): boolean {
+    if (!this.active) return false;
+    this.active = false;
+    return true;
+  }
+
   private deploy(leaderLap: number): boolean {
     // Bez SC na ostatnich okrążeniach — nie ma sensu, a wyścig by się przeciągał.
     if (this.active || leaderLap >= this.totalLaps - 1) return false;

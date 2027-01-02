@@ -1,25 +1,19 @@
 /**
- * Strona główna: logowanie (PLACEHOLDER — lista z config/users.json) oraz przyciski Graj i Garaż.
- * Przyciski pojawiają się dopiero po zalogowaniu.
+ * Strona główna: logowanie przez serwer (POST /api/login, sesja w cookie HttpOnly)
+ * oraz przyciski Graj, Wyścig na żywo i Garaż. Przyciski pojawiają się po zalogowaniu.
+ * Sesja przeżywa odświeżenie strony — przy starcie pytamy /api/me.
  */
-import usersConfig from '../config/users.json';
+import { fetchMe, login as apiLogin, logout, type Me } from '../net/api';
 
 export interface HomeCallbacks {
   onPlay: () => void;
   onGarage: () => void;
-  onLogin?: (login: string) => void;
+  onLive: () => void;
+  onLogin?: (me: Me) => void;
+  onAdmin: () => void;
 }
 
 type AutoFill = HTMLInputElement['autocomplete'];
-
-interface UserRecord { login: string; password: string }
-
-/** Sprawdza login i hasło z listy placeholderowej. Zwraca login lub null. */
-export function checkLogin(login: string, password: string): string | null {
-  const users = (usersConfig as { users: UserRecord[] }).users;
-  const hit = users.find((u) => u.login === login.trim() && u.password === password);
-  return hit ? hit.login : null;
-}
 
 export function buildHomeScreen(root: HTMLElement, cb: HomeCallbacks): void {
   root.classList.add('home-screen');
@@ -42,29 +36,50 @@ export function buildHomeScreen(root: HTMLElement, cb: HomeCallbacks): void {
   loginBtn.type = 'submit';
   loginForm.append(loginInput, passInput, loginBtn, error);
 
+  const adminBtn = makeButton('Administracja', 'secondary', cb.onAdmin);
+  adminBtn.classList.add('hidden');
+
   const actions = document.createElement('div');
   actions.className = 'home-actions hidden';
   actions.append(
     makeButton('Graj', 'primary', cb.onPlay),
+    makeButton('Wyścig na żywo', 'primary', cb.onLive),
     makeButton('Garaż', 'secondary', cb.onGarage),
+    adminBtn,
+    makeButton('Wyloguj', 'secondary', () => {
+      void logout().then(() => location.reload());
+    }),
   );
 
-  loginForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const user = checkLogin(loginInput.value, passInput.value);
-    if (!user) {
-      error.textContent = 'Nieprawidłowy login lub hasło.';
-      return;
-    }
+  const showLogged = (me: Me): void => {
     error.textContent = '';
     passInput.value = '';
     loginForm.classList.add('hidden');
     actions.classList.remove('hidden');
-    cb.onLogin?.(user);
+    adminBtn.classList.toggle('hidden', !me.admin);
+    cb.onLogin?.(me);
+  };
+
+  loginForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loginBtn.disabled = true;
+    void apiLogin(loginInput.value.trim(), passInput.value).then((res) => {
+      loginBtn.disabled = false;
+      if (!res.ok) {
+        error.textContent = res.message;
+        return;
+      }
+      showLogged(res.value);
+    });
   });
 
   card.append(title, subtitle, loginForm, actions);
   root.append(card);
+
+  // Sesja z poprzedniej wizyty — bez ponownego logowania.
+  void fetchMe().then((me) => {
+    if (me) showLogged(me);
+  });
 }
 
 function input(type: string, placeholder: string, autocomplete: string): HTMLInputElement {

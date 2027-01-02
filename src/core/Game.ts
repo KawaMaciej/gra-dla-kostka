@@ -99,6 +99,8 @@ export class Game {
   /** Wilgoć i warunki, dla których ostatnio przeliczono profile prędkości. */
   private profileWetness = -1;
   private profileCondition = '';
+  /** Czas symulacji dla trybu bez rAF (`stepSimulation`). */
+  private headlessTime = 0;
 
   /** Callback wywoływany po każdej klatce (do renderu w App). */
   onFrame: ((alpha: number) => void) | null = null;
@@ -152,16 +154,36 @@ export class Game {
   }
 
   start(): void {
+    this.startSimulation();
+    this.loop.start();
+  }
+
+  /**
+   * Start wyścigu bez pętli rAF — do symulacji po stronie serwera (worker).
+   * Czas liczy `stepSimulation`, a nie zegar przeglądarki.
+   */
+  startSimulation(): void {
     this._state.phase = 'racing';
     this._state.raceTime = 0;
     this.clock.reset();
+    this.headlessTime = 0;
     // Inicjalizacja timerów
     for (const car of this._state.cars.values()) {
       car.lapStartTime = 0;
       car.sectorStartTime = 0;
     }
-    this.loop.start();
     this.bus.emit('raceStarted', { lap: 1 });
+  }
+
+  /**
+   * Jeden stały tik (1/120 s) bez pętli rAF. Zwraca false, gdy wyścig już się zakończył.
+   */
+  stepSimulation(): boolean {
+    if (this._state.phase !== 'racing') return false;
+    const dt = 1 / 120;
+    this.headlessTime += dt;
+    this.tick(dt, this.headlessTime);
+    return this._state.phase === 'racing';
   }
 
   pause(): void {
@@ -415,6 +437,16 @@ export class Game {
     }
 
     if (this.safety.update(lap, condition)) this.onSafetyCarChanged();
+  }
+
+  /** Ręczne wezwanie (true) albo zjazd (false) samochodu bezpieczeństwa — z panelu admina. */
+  setSafetyCarManual(deploy: boolean): boolean {
+    if (this._state.phase !== 'racing' || !this.safety) return false;
+    const changed = deploy
+      ? this.safety.forceDeploy(this._state.currentLap)
+      : this.safety.forceEnd();
+    if (changed) this.onSafetyCarChanged();
+    return changed;
   }
 
   private onSafetyCarChanged(): void {

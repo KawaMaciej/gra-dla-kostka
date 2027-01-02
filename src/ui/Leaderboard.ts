@@ -29,9 +29,18 @@ export interface SeasonStandingEntry {
   wins: number;
 }
 
+export interface TeamStandingEntry {
+  team: Team;
+  position: number;
+  points: number;
+  wins: number;
+}
+
 export interface SeasonView {
   /** Jedna linia statusu, np. „Runda 2/4 · Meridian Loop”. */
   status: string;
+  /** Tabela zespołów (suma punktów kierowców). */
+  teamStandings?: TeamStandingEntry[];
   /** Przycisk akcji; null — brak akcji w tym stanie. */
   action: { label: string; kind: SeasonAction } | null;
   /** Ostatnia rozegrana runda: tytuł i punkty (top 10). */
@@ -41,6 +50,8 @@ export interface SeasonView {
 
 export interface LeaderboardOptions {
   onSeasonAction?: (kind: SeasonAction) => void;
+  /** Kliknięcie wiersza kierowcy w klasyfikacji wyścigu. */
+  onSelectDriver?: (driverId: string) => void;
 }
 
 export class Leaderboard {
@@ -144,10 +155,30 @@ export class Leaderboard {
       setDotColor(row, s.team.color);
       this.seasonView.append(row);
     });
+
+    if (view.teamStandings?.length) this.seasonView.append(sectionTitle('Tabela zespołów'));
+    for (const t of view.teamStandings ?? []) {
+      const row = el('div', 'leaderboard-row season-row');
+      const p = el('span', 'lb-pos');
+      p.textContent = String(t.position);
+      const dot = el('span', 'lb-team-dot');
+      dot.style.background = t.team.color;
+      const name = el('span', 'lb-abbrev');
+      name.textContent = t.team.name;
+      const val = el('span', 'lb-team-badge');
+      val.textContent = String(t.points);
+      val.title = `Zwycięstwa: ${t.wins}`;
+      row.append(p, dot, name, val);
+      this.seasonView.append(row);
+    }
   }
 
   private createRow(): HTMLElement {
     const row   = el('div', 'leaderboard-row');
+    row.addEventListener('click', () => {
+      const id = row.dataset.driverId;
+      if (id) this.options.onSelectDriver?.(id);
+    });
     const pos   = el('span', 'lb-pos');
     const dot   = el('span', 'lb-team-dot');
     const num   = el('span', 'lb-num');
@@ -167,6 +198,7 @@ export class Leaderboard {
     badge.textContent = entry.team.constructor;
     badge.style.color = entry.team.color;
 
+    row.dataset.driverId = entry.driver.id;
     row.classList.toggle('selected', !!entry.selected);
   }
 }
