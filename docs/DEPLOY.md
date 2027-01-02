@@ -43,7 +43,7 @@ Powtórz dla każdego konta. Nie ma jeszcze panelu do zmiany hasła przez przegl
 ufw allow OpenSSH
 ufw enable
 ```
-Port 8080 nie musi być otwarty: serwer słucha tylko na `127.0.0.1`, a dostęp z internetu daje Funnel.
+Port 8000 nie musi być otwarty: serwer słucha tylko na `127.0.0.1`, a dostęp z internetu daje Funnel.
 
 ## 6. Tailscale Funnel (po odłożonej konfiguracji)
 ```

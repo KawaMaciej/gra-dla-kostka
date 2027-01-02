@@ -3,7 +3,7 @@
  * Kolejny krok (2B): WebSocket ze snapshotami wyścigu na tym samym porcie.
  *
  * Zmienne środowiskowe:
- *   PORT            (domyślnie 8080)
+ *   PORT            (domyślnie 8000)
  *   HOST            (domyślnie 127.0.0.1 — Tailscale Funnel łączy się lokalnie)
  *   DATA_DIR        (domyślnie server/data)
  *   DIST_DIR        (domyślnie dist)
@@ -51,7 +51,7 @@ import { loadTrackSources } from './tracks';
 
 // ---------- konfiguracja ----------
 
-const PORT = Number(process.env.PORT ?? 8080);
+const PORT = Number(process.env.PORT ?? 8000);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const DATA_DIR = resolve(process.env.DATA_DIR ?? join(import.meta.dirname, 'data'));
 const DIST_DIR = resolve(process.env.DIST_DIR ?? 'dist');
