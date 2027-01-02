@@ -20,18 +20,16 @@ export function sameLevels(a: Levels, b: Levels): boolean {
   return LEVEL_KEYS.every((k) => a[k] === b[k]);
 }
 
-// ── Stałe balansu ────────────────────────────────────────────────────
+// ── Stałe balansu (w `src/config/economy.ts`) ───────────────────────
 
-/** Budżet startowy każdego zespołu (po zainicjalizowaniu bazy). */
-export const START_BUDGET_K = 100_000;
-/** Sponsor: wpływ za każdy rozegrany wyścig sezonu (ten sam dla wszystkich zespołów). */
-export const SPONSOR_PER_RACE_K = 10_000;
-/** Koszty wyścigu: za każdy bolid zespołu. */
-export const RUNNING_COST_PER_CAR_K = 6_000;
-/** Nagrody za miejsca 1–10 (indeks 0 = zwycięzca). Reszta nic nie dostaje. */
-export const PRIZE_K = [30_000, 24_000, 20_000, 16_000, 13_000, 10_000, 8_000, 6_000, 4_000, 2_000];
-/** Jaką część kosztu poziomu odzyskujemy przy obniżeniu poziomu. */
-export const REFUND_RATIO = 0.5;
+export {
+  START_BUDGET_K,
+  SPONSOR_PER_RACE_K,
+  RUNNING_COST_PER_CAR_K,
+  PRIZE_K,
+  REFUND_RATIO,
+} from '../config/economy';
+import { PRIZE_K, REFUND_RATIO, UPGRADE_BASE_K, UPGRADE_PER_LEVEL_K } from '../config/economy';
 
 // ── Poziomy ──────────────────────────────────────────────────────────
 
@@ -49,7 +47,7 @@ export function levelsToSpec(levels: Levels): Partial<CarSpecification> {
 
 /** Koszt przejścia z poziomu `a` na `a+1` (im wyższy poziom, tym drożej). */
 export function stepCostK(fromLevel: number): number {
-  return (2 + fromLevel) * 1000;
+  return UPGRADE_BASE_K + fromLevel * UPGRADE_PER_LEVEL_K;
 }
 
 /**

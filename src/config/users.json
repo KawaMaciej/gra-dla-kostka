@@ -3,47 +3,47 @@
   "users": [
     {
       "login": "gracz1",
-      "password": "haslo1"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz2",
-      "password": "haslo2"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz3",
-      "password": "haslo3"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz4",
-      "password": "haslo4"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz5",
-      "password": "haslo5"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz6",
-      "password": "haslo6"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz7",
-      "password": "haslo7"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz8",
-      "password": "haslo8"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz9",
-      "password": "haslo9"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz10",
-      "password": "haslo10"
+      "password": "ZMIEN_MNIE"
     },
     {
       "login": "gracz11",
-      "password": "haslo11"
+      "password": "ZMIEN_MNIE"
     }
   ]
 }
