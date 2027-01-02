@@ -99,9 +99,9 @@ export const SEASON_PLAYERS = 11;
 // Wartości to punkt startowy do strojenia (bez pomiarów na torze — patrz PLAN_FAZA_2.md).
 
 /** Szansa, że wyścig startuje w mieszanych warunkach (MIXED). */
-export const WEATHER_START_MIXED_CHANCE = 0.15;
+export const WEATHER_START_MIXED_CHANCE = 0.10;
 /** Szansa, że wyścig startuje w deszczu (WET). */
-export const WEATHER_START_WET_CHANCE = 0.08;
+export const WEATHER_START_WET_CHANCE = 0.04;
 /** Szansa na zmianę warunków przy każdym nowym okrążeniu lidera. */
 export const WEATHER_CHANGE_PER_LAP = 0.12;
 /** Tempo przybywania wilgoci toru w deszczu (1/s, pełne zmoczenie = 1). */
@@ -118,13 +118,17 @@ export const FULL_WET_TYRE_THRESHOLD = 0.75;
 /** Prędkość prowadzona przez samochód bezpieczeństwa (m/s). Pit lane ma 22,2 m/s. */
 export const SC_SPEED_MS = 25;
 /** Minimalna liczba okrążeń prowadzonych za samochodem bezpieczeństwa. */
-export const SC_MIN_LAPS = 3;
+export const SC_MIN_LAPS = 1;
 /** Szansa na wyjazd SC w deszczu przy każdym okrążeniu lidera. */
-export const SC_RAIN_CHANCE_PER_LAP = 0.25;
+export const SC_RAIN_CHANCE_PER_LAP = 0.03;
 /** Zbliżanie (m/s) od którego kontakt może wywołać SC. */
-export const SC_CONTACT_TRIGGER_MS = 20;
+export const SC_CONTACT_TRIGGER_MS = 50;
 /** Szansa, że mocny kontakt wywoła SC. */
-export const SC_CONTACT_CHANCE = 0.5;
+export const SC_CONTACT_CHANCE = 0.25;
+/** Szansa, że bolid zatrzymany na torze (wypadek albo utknięcie) wywoła SC. */
+export const SC_RETIRE_CHANCE = 0.4;
+/** Ile okrążeń zielonej flagi musi minąć po zjeździe SC, zanim automatycznie wjedzie ponownie. */
+export const SC_COOLDOWN_LAPS = 8;
 /** Mnożnik czasu postoju w boksie pod SC (mniejsza strata czasu). */
 export const SC_PIT_FACTOR = 0.6;
 

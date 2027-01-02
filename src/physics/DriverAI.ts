@@ -24,6 +24,7 @@ import { SC_SPEED_MS } from '../config/settings';
 import {
   ALONGSIDE_M,
   ATTACK_SAFE_GAP_M,
+  ATTACK_SPEED_ADV_MS,
   DEFEND_COOLDOWN_S,
   DEFEND_SEEK_M,
   LINE_WOBBLE_MAX_M,
@@ -198,7 +199,11 @@ export class DriverAI {
     // Na gridzie (lapsCompleted < 0) bolidy jadą kolumną — bez manewrów.
     const ahead = car.lapsCompleted >= 0 ? this.findCarAhead(car, cars) : null;
     // Ryzykant (riskTolerance) atakuje przy nieco słabszym wyprzedzaniu.
-    const attacker = attrs.overtaking / 100 + 0.2 * (risk - 0.5) > 0.35;
+    // Atakuje też każdy, kto jest wyraźnie szybszy od bolidu przed sobą — inaczej szybszy bolid
+    // dojeżdża, regulator odstępu go hamuje i wygląda to jak podjeżdżanie i cofanie.
+    const skilledAttacker = attrs.overtaking / 100 + 0.2 * (risk - 0.5) > 0.35;
+    const fasterThanAhead = ahead !== null && car.speed - ahead.speed > ATTACK_SPEED_ADV_MS;
+    const attacker = skilledAttacker || fasterThanAhead;
     if (ahead && !this.commit.has(car.driverId)) {
       const gap = this.gapAhead(car, ahead);
       decision.targetId = ahead.driverId;
@@ -224,7 +229,8 @@ export class DriverAI {
       if (attackerBehind && simTime - last >= DEFEND_COOLDOWN_S) {
         const side = Math.sign(attackerBehind.lateralOffset - car.lateralOffset);
         const lane = clamp(this.laneNearest(car.lateralOffset) + side * TRACK_LANE_M, -limit, limit);
-        if (side !== 0 && !this.laneOccupied(car, cars, lane, attackerBehind.driverId)) {
+        // Nie wjeżdżamy na pas, na którym stoi atakujący obok — to właśnie powodowało odbicia.
+        if (side !== 0 && !this.laneOccupied(car, cars, lane, '')) {
           decision.laneTarget = lane;
           this.blockAt.set(car.driverId, simTime);
         }

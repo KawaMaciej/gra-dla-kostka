@@ -105,6 +105,7 @@ export class LiveRaceScreen {
   private readonly connEl = document.createElement('span');
   private readonly resultEl = document.createElement('div');
   private readonly adminBox = document.createElement('div');
+  private readonly speedBox = document.createElement('div');
   private readonly trackSelect = document.createElement('select');
   private readonly startBtn: HTMLButtonElement;
   private readonly speedBtns: HTMLButtonElement[];
@@ -131,7 +132,7 @@ export class LiveRaceScreen {
 
   constructor(root: HTMLElement, cb: LiveCallbacks) {
     this.cb = cb;
-    root.classList.add('app-root');
+    root.classList.add('app-root', 'live-screen');
     this.layout = new AppLayout({ root });
     const center = this.layout.getCenterPanel();
 
@@ -146,12 +147,8 @@ export class LiveRaceScreen {
     center.append(this.resultEl);
     this.legend = new MapLegend(center);
 
-    // Pasek górny: HUD + Menu, tak jak w grze lokalnej.
+    // Pasek górny: HUD pogody i wyścigu (jak w grze lokalnej).
     this.hud = new RaceHUD(this.layout.getTopBar());
-    const nav = document.createElement('div');
-    nav.className = 'app-nav';
-    nav.append(makeButton('Menu', 'secondary', () => this.cb.onBack()));
-    this.layout.getTopBar().append(nav);
 
     this.leaderboard = new Leaderboard(this.layout.getLeftPanel(), {
       onSeasonAction: (kind) => void this.onSeasonAction(kind),
@@ -162,7 +159,7 @@ export class LiveRaceScreen {
     });
     this.driverPanel = new DriverPanel(this.layout.getRightPanel());
 
-    // Dół: status połączenia i (dla admina) wybór toru + start.
+    // Góra: status połączenia, (dla admina) wybór toru i start, błędy oraz Menu.
     this.connEl.className = 'live-conn';
     for (const src of TRACK_SVG_SOURCES) {
       const opt = document.createElement('option');
@@ -173,12 +170,22 @@ export class LiveRaceScreen {
     this.startBtn = makeButton('Start wyścigu', 'primary', () => void this.onStart());
     this.errorEl.className = 'live-error';
     this.adminBox.className = 'live-admin hidden';
+    this.adminBox.append(this.trackSelect, this.startBtn);
+
+    // Dół: tylko prędkość gry oraz wjazd/zjazd safety cara (admin).
+    this.speedBox.className = 'live-speed hidden';
     this.speedBtns = RACE_SPEEDS.map((s) =>
       makeButton(s === 0 ? 'Pauza' : `${s}×`, 'secondary', () => void this.onSpeed(s)),
     );
     this.scBtn = makeButton('SC wjazd', 'secondary', () => void this.onSafetyCar());
-    this.adminBox.append(this.trackSelect, this.startBtn, this.scBtn, ...this.speedBtns);
-    this.layout.getBottomBar().append(this.connEl, this.adminBox, this.errorEl);
+    this.scBtn.classList.add('sc-btn');
+    this.speedBox.append(this.scBtn, ...this.speedBtns);
+    this.layout.getBottomBar().append(this.speedBox);
+
+    const nav = document.createElement('div');
+    nav.className = 'app-nav';
+    nav.append(this.connEl, this.adminBox, this.errorEl, makeButton('Menu', 'secondary', () => this.cb.onBack()));
+    this.layout.getTopBar().append(nav);
 
     this.resizeObs = new ResizeObserver(() => this.onResize());
     this.resizeObs.observe(center);
@@ -194,6 +201,7 @@ export class LiveRaceScreen {
     if (!this.visible) return;
     this.isAdmin = !!me?.admin;
     this.adminBox.classList.toggle('hidden', !this.isAdmin);
+    this.speedBox.classList.toggle('hidden', !this.isAdmin);
     void this.refreshSeason();
     this.client.connect();
     this.lastPanelAt = 0;
@@ -480,6 +488,7 @@ export class LiveRaceScreen {
     }
 
     this.scBtn.textContent = snap.sc ? 'SC zjazd' : 'SC wjazd';
+    this.scBtn.classList.toggle('sc-live', snap.sc);
     const hudData: RaceHudData = {
       track: this.track,
       sessionName: `LIVE · ${PHASE_LABEL[snap.phase]}`,

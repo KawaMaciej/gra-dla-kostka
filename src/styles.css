@@ -774,3 +774,33 @@ html, body {
   .fin-row { grid-template-columns: 1fr auto; }
   .fin-date { grid-column: 1 / -1; order: 3; }
 }
+
+/* ---------- wyścig na żywo: czerwono-czarny styl jak w menu ---------- */
+.live-screen {
+  --accent: #e10600;
+  --bg-0: #07090f;
+  --bg-1: #0b0d12;
+  --bg-2: #10141d;
+  --bg-3: #161a22;
+  --line: #2a3040;
+}
+.live-screen .live-admin select {
+  font: inherit; font-size: 0.85rem; padding: 6px 8px; border-radius: 8px;
+  background: var(--bg-3); color: var(--text, #e8eaf0); border: 1px solid #2a3040;
+}
+.live-speed { display: flex; gap: 8px; align-items: center; }
+.live-speed.hidden { display: none; }
+.live-speed .btn { padding: 10px 14px; min-width: 64px; }
+.live-speed .btn.active { background: #e10600; border-color: #e10600; color: #fff; }
+.live-speed .btn.sc-btn {
+  font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  border-color: #e10600; color: #ff3b3b; background: #0b0d12;
+}
+.live-speed .btn.sc-btn.sc-live {
+  color: #fff; animation: sc-blink 0.8s steps(2, start) infinite;
+}
+@keyframes sc-blink {
+  0%, 100% { background: #e10600; box-shadow: 0 0 14px rgba(225, 6, 0, 0.7); }
+  50% { background: #1a0000; box-shadow: none; color: #ff3b3b; }
+}
+.live-screen .app-nav { flex-wrap: wrap; justify-content: flex-end; }

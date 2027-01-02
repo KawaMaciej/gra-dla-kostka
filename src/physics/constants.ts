@@ -103,9 +103,11 @@ export const AVOID_MEMORY_S = 3;
 /** Bezpieczny odstęp za bolidem przed (m) — regulator followingu w DriverAI. */
 export const FOLLOW_GAP_M = 12;
 /** Wzmocnienie regulatora odstępu (m/s na m odchylenia od odstępu). */
-export const FOLLOW_GAIN = 0.5;
-/** Maksymalne odjęcie prędkości względem bolidu przed (m/s). */
-export const FOLLOW_MAX_BRAKE = 25;
+export const FOLLOW_GAIN = 0.3;
+/** Maksymalne odjęcie prędkości względem bolidu przed (m/s). Łagodne — bez gwałtownego „cofania się”. */
+export const FOLLOW_MAX_BRAKE = 8;
+/** Przewaga prędkości (m/s) nad bolidem przed, od której kierowca zawsze szuka wyprzedzania. */
+export const ATTACK_SPEED_ADV_MS = 2;
 
 /** Odległość wzdłużna (m), w której bolid stojący obok blokuje stronę do zmiany toru. */
 export const ALONGSIDE_M = 8;
@@ -156,6 +158,6 @@ export const PACE_SPREAD = 0.02;
 /** Minimalny czas (s) między blokadami obrońcy. */
 export const DEFEND_COOLDOWN_S = 4;
 /** Luka (m) za obrońcą, w której reaguje na atakującego. */
-export const DEFEND_SEEK_M = 15;
+export const DEFEND_SEEK_M = 8;
 /** Zmniejszenie bezpiecznej luki przy ataku dla riskTolerance = 1 (ułamek). */
 export const RISK_SAFE_GAP_SPREAD = 0.25;
